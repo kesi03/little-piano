@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Joanna · VIBE FM</title>
+<style>
+  :root { --bg:#111319; --panel:#1b2029; --line:#303846; --text:#f2eee6; --muted:#9aa6b6; --acc:#e0b25a; --good:#65d69a; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,sans-serif }
+  header { display:flex; align-items:center; gap:14px; padding:16px 22px; border-bottom:1px solid var(--line); background:#151922 }
+  h1 { margin:0; font-size:22px; letter-spacing:.06em }
+  h1 span { color:var(--acc) }
+  .pill { border:1px solid var(--line); border-radius:999px; padding:4px 10px; color:var(--muted); background:#10141b; font-size:12px }
+  .pill.on { color:var(--bg); background:var(--acc); border-color:var(--acc) }
+  main { display:grid; grid-template-columns:minmax(280px,1fr) minmax(320px,1fr); gap:18px; padding:18px 22px; max-width:1180px; margin:0 auto }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px }
+  section h2 { margin:0 0 12px; font-size:14px; text-transform:uppercase; letter-spacing:.08em; color:var(--acc); display:flex; flex-wrap:wrap; align-items:baseline; gap:8px }
+  section h2 small { color:var(--muted); text-transform:none; letter-spacing:0; font-weight:400 }
+  .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+  .grid button { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; padding:9px 10px; border:1px solid var(--line); border-radius:6px; background:#12161e; color:var(--text); cursor:pointer; font-size:13px }
+  .grid button:hover { border-color:var(--acc) }
+  .grid button.on { background:var(--acc); color:var(--bg); border-color:var(--acc); font-weight:700 }
+  .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px }
+  .row button { padding:7px 11px; border:1px solid var(--line); border-radius:5px; background:#12161e; color:var(--text); cursor:pointer }
+  .row button:hover { border-color:var(--acc) }
+  .row button.on { background:var(--acc); color:var(--bg); border-color:var(--acc); font-weight:700 }
+  #tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px }
+  #tabs button { border:1px solid var(--line); border-radius:999px; padding:5px 10px; background:#12161e; color:var(--muted); cursor:pointer; font-size:12px }
+  #tabs button.on { background:var(--acc); color:var(--bg); border-color:var(--acc) }
+  .ctl { display:grid; grid-template-columns:minmax(96px,132px) minmax(60px,1fr) minmax(58px,76px); gap:8px; align-items:center; min-width:0; padding:5px 0; border-bottom:1px solid #252c37 }
+  .ctl label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12px }
+  .ctl output { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; color:var(--text); font-variant-numeric:tabular-nums; font-size:12px }
+  #params { grid-template-columns:1fr !important; column-gap:12px }
+  input[type=range] { width:100%; accent-color:var(--acc) }
+  select { width:100%; background:#12161e; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px }
+  .hero { grid-column:1/-1; display:grid; grid-template-columns:1fr auto; gap:16px; align-items:center; background:linear-gradient(100deg,#1d222c,#151922 70%); border:1px solid var(--line); border-radius:10px; padding:16px 20px }
+  .hero strong { color:var(--acc) }
+  .char { width:min(420px,60vw) }
+  canvas.display { width:100%; height:auto; border:1px solid var(--line); border-radius:6px; background:#000 }
+  .keys { position:relative; display:flex; height:96px; margin-top:10px }
+  .keys .white { flex:1; margin-right:2px; border:1px solid #090b0f; border-radius:0 0 4px 4px; background:#e8e4dc; color:#111; font-size:10px; cursor:pointer }
+  .keys .white.held { background:var(--acc) }
+  .keys .black { position:absolute; top:0; width:6%; height:58px; border:0; border-radius:0 0 3px 3px; background:#0a0c10; color:#fff; font-size:9px; cursor:pointer }
+  .keys .black.held { background:var(--good) }
+  footer { color:var(--muted); text-align:center; padding:0 22px 26px; font-size:12px }
+  @media (max-width:820px) { main { grid-template-columns:1fr } .hero { grid-template-columns:1fr } .char { width:100% } }
+</style>
+</head>
+<body>
+<header>
+  <h1>joanna <span>·</span> physical piano</h1>
+  <span class="pill" id="status">loading…</span>
+  <span class="pill on" id="scene-pill">01</span>
+  <span class="pill" id="preset-pill">Home Grand</span>
+</header>
+<main>
+  <section class="hero">
+    <div>
+      <h2 style="margin-bottom:6px">Character <small>Subdued &lt;-&gt; Agitated</small></h2>
+      <div style="color:var(--muted)">One macro moves hammer hardness, resonance, brightness, mic position and compression together. Fine controls below stay editable.</div>
+      <div class="row"><button id="prev">◀ scene</button><button id="next">scene ▶</button><button id="sus">sustain: off</button><button id="demo">demo</button><button id="panic">panic</button><button id="save">save</button></div>
+    </div>
+    <input class="char" id="character" type="range" min="0" max="1000" step="1">
+  </section>
+
+  <section>
+    <h2>Factory scenes <small>pads also choose + audition</small></h2>
+    <div class="grid" id="scenes"></div>
+  </section>
+
+  <section>
+    <h2>Virtual microphone</h2>
+    <div class="grid" id="mics"></div>
+    <div style="margin-top:12px;color:var(--muted);font-size:12px" id="scene-note">Three detuned strings, nonlinear hammers and a modelled soundboard. No samples.</div>
+  </section>
+
+  <section style="grid-column:1/-1">
+    <h2>Engine <small id="param-title"></small></h2>
+    <div id="tabs"></div>
+    <div class="grid" id="params"></div>
+  </section>
+
+  <section style="grid-column:1/-1">
+    <h2>Diagnose <small>start natural, add one layer at a time</small></h2>
+    <div class="row" id="diag"></div>
+    <div style="margin-top:8px;color:var(--muted);font-size:12px" id="diag-note">Bare strings = hammer + three strings only. Switch stages on to hear what each one adds.</div>
+  </section>
+
+  <section style="grid-column:1/-1">
+    <h2>Play <small>pointer or the VIBE keys</small></h2>
+    <div class="keys" id="keys"></div>
+  </section>
+
+  <section style="grid-column:1/-1">
+    <h2>Device display <small>everything works without this page</small></h2>
+    <canvas class="display" id="display" width="480" height="320"></canvas>
+  </section>
+</main>
+<footer>Built with the VIBE FM SDK · non-sampled DSP · the firmware stays playable without this page</footer>
+<script src="vibe-editor.js"></script>
+<script>
+(async () => {
+  await vibe.ready;
+  const $ = (id) => document.getElementById(id);
+  const program = vibe.byId('program');
+  const character = vibe.byId('jo_character');
+  const mic = vibe.byId('jo_mic');
+  const sustain = vibe.byId('jo_sustain');
+  const diagParam = vibe.byId('jo_diag');
+  const held = new Set();
+  const controls = new Map();
+  let status = ['joanna', '0', 'Home Grand'];
+
+  const SCENES = ['Home Grand','Concert Grand','Jazz Grand','Studio Grand','Upright','Tack Piano','Saloon Piano','Honky Tonk','Felt Piano','Tape Piano','Close Mic','Warm Room','Deep Sustain','Upright Mono','Saloon Honky','Ambient Grand'];
+  const MICS = ['Close','Jazz','Floor','Vintage Mono','Ambience'];
+  const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  const LAYERS = [
+    ['Duplex', 0x01], ['Sympathetic', 0x02], ['Soundboard', 0x04],
+    ['Mechanics', 0x08], ['Mic + Room', 0x10]
+  ];
+  let diagMask = 0x1F;
+
+  function setDiag(mask) {
+    diagMask = mask & 0x1F;
+    if (diagParam) vibe.set(diagParam.i, diagMask);
+    else send([0x60, diagMask]);
+    buildDiag();
+  }
+
+  function fmt(p, v) {
+    if (p.steps > 1 && p.choices && p.choices.length) {
+      const k = Math.max(0, Math.min(p.choices.length - 1, Math.round(v - p.min)));
+      return p.choices[k] || '';
+    }
+    if (p.unit === 'ms') return v.toFixed(0) + ' ms';
+    if (p.unit === 'ct') return v.toFixed(1) + ' ct';
+    if (p.unit === 'st' || p.unit === 'oct') return (v > 0 ? '+' : '') + v.toFixed(0) + ' ' + p.unit;
+    return v.toFixed(2);
+  }
+
+  function addControl(p) {
+    if (p.id === 'jo_character' || p.id === 'program') return;
+    const row = document.createElement('div'); row.className = 'ctl';
+    const label = document.createElement('label'); label.textContent = p.name;
+    const out = document.createElement('output');
+    let input;
+    if (p.steps > 1 && p.choices && p.choices.length) {
+      input = document.createElement('select');
+      p.choices.forEach((name, k) => input.add(new Option(name, String(k))));
+      input.onchange = () => vibe.set(p.i, p.min + (+input.value) * (p.max - p.min) / (p.steps - 1));
+    } else {
+      input = document.createElement('input'); input.type = 'range';
+      input.min = '0'; input.max = '1000'; input.step = '1';
+      input.oninput = () => vibe.set(p.i, p.min + (+input.value) / 1000 * (p.max - p.min));
+    }
+    row.append(label, input, out);
+    $('params').append(row);
+    controls.set(p.id, { p, input, out });
+  }
+
+  function tabs() {
+    const names = [];
+    for (const p of vibe.params) {
+      const tab = String(p.group || '').split('·')[0].trim() || 'PERFORMANCE';
+      if (!names.includes(tab)) names.push(tab);
+    }
+    return names;
+  }
+
+  function showTab(tab) {
+    $('params').replaceChildren(); controls.clear();
+    for (const p of vibe.params) {
+      const group = String(p.group || '').split('·')[0].trim() || 'PERFORMANCE';
+      if (group === tab) addControl(p);
+    }
+    for (const b of $('tabs').children) b.classList.toggle('on', b.textContent === tab);
+    $('param-title').textContent = tab;
+    update(vibe.values);
+  }
+
+  function renderScenes() {
+    const host = $('scenes'); host.replaceChildren();
+    const selected = Math.round(vibe.values[program.i] || 0);
+    SCENES.forEach((name, i) => {
+      const b = document.createElement('button');
+      b.textContent = String(i + 1).padStart(2, '0') + ' · ' + name;
+      b.classList.toggle('on', i === selected);
+      b.onclick = () => vibe.set(program.i, i);
+      host.append(b);
+    });
+    const mics = $('mics'); mics.replaceChildren();
+    const current = Math.round(vibe.values[mic.i] || 0);
+    MICS.forEach((name, i) => {
+      const b = document.createElement('button');
+      b.textContent = name;
+      b.classList.toggle('on', i === current);
+      b.onclick = () => vibe.set(mic.i, i);
+      mics.append(b);
+    });
+  }
+
+  function buildDiag() {
+    const host = $('diag'); host.replaceChildren();
+    const reset = document.createElement('button');
+    reset.textContent = 'BARE STRINGS';
+    reset.classList.toggle('on', diagMask === 0);
+    reset.onclick = () => setDiag(0);
+    host.append(reset);
+    const natural = document.createElement('button');
+    natural.textContent = 'NATURAL';
+    natural.classList.toggle('on', diagMask === 0x14);
+    natural.onclick = () => setDiag(0x14);
+    host.append(natural);
+    const all = document.createElement('button');
+    all.textContent = 'ALL ON';
+    all.classList.toggle('on', diagMask === 0x1F);
+    all.onclick = () => setDiag(0x1F);
+    host.append(all);
+    for (const [name, bit] of LAYERS) {
+      const b = document.createElement('button');
+      b.textContent = (diagMask & bit ? '✓ ' : '·  ') + name;
+      b.classList.toggle('on', !!(diagMask & bit));
+      b.onclick = () => setDiag(diagMask ^ bit);
+      host.append(b);
+    }
+    $('diag-note').textContent = 'Mask ' + diagMask.toString(16).toUpperCase().padStart(2, '0')
+      + ' · level-matched · bare strings = hammer + three strings only';
+  }
+
+  function update(values) {
+    if (diagParam) {
+      const dm = (Math.round(values[diagParam.i] || 0) & 0x1F);
+      if (dm !== diagMask) { diagMask = dm; buildDiag(); }
+    }
+    for (const { p, input, out } of controls.values()) {
+      const v = values[p.i];
+      if (v === undefined) continue;
+      if (document.activeElement !== input) {
+        if (p.steps > 1 && p.choices && p.choices.length)
+          input.value = String(Math.max(0, Math.min(p.steps - 1, Math.round(v - p.min))));
+        else
+          input.value = String(Math.round((v - p.min) / (p.max - p.min) * 1000));
+      }
+      out.textContent = fmt(p, v);
+    }
+    if (character && document.activeElement !== $('character'))
+      $('character').value = String(Math.round((values[character.i] || 0) * 1000));
+    const slot = Math.round(values[program.i] || 0);
+    $('scene-pill').textContent = String(slot + 1).padStart(2, '0');
+    $('preset-pill').textContent = status[2] || SCENES[slot] || '';
+    for (const b of $('scenes').children) b.classList.remove('on');
+    if ($('scenes').children[slot]) $('scenes').children[slot].classList.add('on');
+    const micSlot = Math.round(values[mic.i] || 0);
+    for (const b of $('mics').children) b.classList.remove('on');
+    if ($('mics').children[micSlot]) $('mics').children[micSlot].classList.add('on');
+    const sus = Math.round(values[sustain.i] || 0);
+    $('sus').textContent = 'sustain: ' + (sus ? 'on' : 'off');
+    $('sus').classList.toggle('on', !!sus);
+  }
+
+  function parseStatus(bytes) {
+    let text = '';
+    try { text = new TextDecoder().decode(bytes); }
+    catch (_) { text = Array.from(bytes, (b) => String.fromCharCode(b)).join(''); }
+    if (!text.startsWith('joanna|')) return;
+    status = text.split('|');
+    $('status').textContent = status.slice(2).join(' · ') || 'ready';
+    renderScenes(); update(vibe.values);
+  }
+
+  function send(bytes) { vibe.send(new Uint8Array(bytes)); }
+
+  function wireNote(button, n) {
+    const on = (e) => {
+      e.preventDefault();
+      if (held.has(n)) return;
+      held.add(n); button.classList.add('held'); vibe.note(n, 0.88);
+      try { button.setPointerCapture(e.pointerId); } catch (_) {}
+    };
+    const off = () => {
+      if (!held.has(n)) return;
+      held.delete(n); button.classList.remove('held'); vibe.note(n, 0);
+    };
+    button.onpointerdown = on; button.onpointerup = off; button.onpointercancel = off;
+  }
+
+  function buildKeys() {
+    const host = $('keys'); host.replaceChildren();
+    for (const semi of [0,2,4,5,7,9,11]) {
+      const n = 48 + semi, b = document.createElement('button');
+      b.className = 'white'; b.textContent = NOTES[semi] + '3'; wireNote(b, n); host.append(b);
+    }
+    for (const [semi, after] of [[1,0],[3,1],[6,3],[8,4],[10,5]]) {
+      const n = 48 + semi, b = document.createElement('button');
+      b.className = 'black'; b.textContent = NOTES[semi];
+      b.style.left = (((after + 1) * 100 / 7) - 4) + '%';
+      wireNote(b, n); host.append(b);
+    }
+  }
+
+  $('character').oninput = (e) => vibe.set(character.i, (+e.target.value) / 1000);
+  $('prev').onclick = () => vibe.set(program.i, Math.round(vibe.values[program.i] || 0) - 1);
+  $('next').onclick = () => vibe.set(program.i, Math.round(vibe.values[program.i] || 0) + 1);
+  $('sus').onclick = () => send([0x30]);
+  $('demo').onclick = () => send([0x23]);
+  $('panic').onclick = () => send([0x22]);
+  $('save').onclick = () => send([0x21]);
+
+  const names = tabs();
+  for (const tab of names) {
+    const b = document.createElement('button'); b.textContent = tab;
+    b.onclick = () => showTab(tab); $('tabs').append(b);
+  }
+  buildKeys(); renderScenes(); buildDiag(); showTab(names[0] || 'SCENES');
+  vibe.onValues(update); vibe.onData(parseStatus);
+  vibe.onFrame((fb) => vibe.paint($('display'), fb));
+  send([0x20]);
+})();
+</script>
+</body>
+</html>

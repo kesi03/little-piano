@@ -1,0 +1,12 @@
+{
+  "what": "A non-sampled physical-model piano recording system: three detuned strings per note, nonlinear hammers, sympathetic and duplex resonance, soundboard/cabinet modes, pedal mechanics, five virtual microphones and 16 factory scenes.",
+  "author": "Kester Simm",
+  "kinds": [
+    "synth",
+    "piano"
+  ],
+  "cheat": "https://github.com/kesi03/joanna/blob/master/joanna.cheat.html",
+  "image": "docs/card.png",
+  "color": "#E0B25A",
+  "sounds": "original DSP: no samples, no impulse responses and no third-party sound data"
+}

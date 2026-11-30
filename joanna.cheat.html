@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Joanna · VIBE FM cheat sheet</title>
+<style>
+  body{background:#111319;color:#f2eee6;font:14px/1.5 system-ui,sans-serif;margin:0;padding:24px;max-width:980px;margin:auto}
+  h1{color:#e0b25a;margin:0 0 4px}h2{color:#e0b25a;margin-top:28px;font-size:16px;text-transform:uppercase;letter-spacing:.06em}
+  table{width:100%;border-collapse:collapse;margin-top:8px}td,th{border-bottom:1px solid #303846;padding:6px 8px;text-align:left;vertical-align:top}
+  th{color:#9aa6b6;width:180px;font-weight:500}.pill{display:inline-block;background:#1d222c;border:1px solid #303846;border-radius:4px;padding:1px 6px;margin:2px}
+  small{color:#9aa6b6}
+</style>
+</head>
+<body>
+<h1>joanna</h1>
+<small>Non-sampled physical-model piano for VIBE FM · no samples, no IRs</small>
+
+<h2>Play</h2>
+<table>
+  <tr><th>25 keys / MIDI</th><td>Play the piano. MIDI CC64 and the rear PEDAL jack are the damper pedal.</td></tr>
+  <tr><th>16 pads</th><td>Audition a note and select one of the 16 factory scenes.</td></tr>
+  <tr><th>Sustain</th><td>Hold CC64 / pedal for sympathetic strings, duplex sparkle and damper lift.</td></tr>
+  <tr><th>REC / STOP</th><td>Panic: stop the demo and silence all voices.</td></tr>
+</table>
+
+<h2>Display</h2>
+<table>
+  <tr><th>K1–K6</th><td>SOUND · ENV · LFO · ARP · FX · SEQ</td></tr>
+  <tr><th>Encoders 1–4</th><td>The four values shown on the open page.</td></tr>
+  <tr><th>ENC A / B</th><td>Change page / step factory scene.</td></tr>
+  <tr><th>F1 / F6</th><td>Next page / save state to the DAW project.</td></tr>
+  <tr><th>F2 / F4</th><td>Previous / next factory scene.</td></tr>
+  <tr><th>F3 / PLAY</th><td>Start or stop the built-in demo.</td></tr>
+  <tr><th>F5 / HOME</th><td>Controls overview; HOME again closes it.</td></tr>
+  <tr><th>DATA + ENTER</th><td>FOCUS: turn DATA to walk the page, press ENTER to select.</td></tr>
+</table>
+
+<h2>House pages</h2>
+<table>
+  <tr><th>SOUND</th><td>Character · Hammer Hard · Strike Noise · Brightness</td></tr>
+  <tr><th>ENV</th><td>Attack · Decay · Release · Felt</td></tr>
+  <tr><th>LFO</th><td>Unison · Note Drift · Duplex · Duplex Time</td></tr>
+  <tr><th>ARP</th><td>Arpeggiator · Arp Rate · Arp Octave · Scene</td></tr>
+  <tr><th>FX</th><td>Sympathetic · Soundboard · Cabinet · Pedal Body</td></tr>
+  <tr><th>SEQ</th><td>Mic Position · Ambience · Tape · Compression</td></tr>
+</table>
+
+<h2>Factory scenes</h2>
+<p>
+<span class="pill">01 Home Grand</span><span class="pill">02 Concert Grand</span><span class="pill">03 Jazz Grand</span><span class="pill">04 Studio Grand</span>
+<span class="pill">05 Upright</span><span class="pill">06 Tack Piano</span><span class="pill">07 Saloon Piano</span><span class="pill">08 Honky Tonk</span>
+<span class="pill">09 Felt Piano</span><span class="pill">10 Tape Piano</span><span class="pill">11 Close Mic</span><span class="pill">12 Warm Room</span>
+<span class="pill">13 Deep Sustain</span><span class="pill">14 Upright Mono</span><span class="pill">15 Saloon Honky</span><span class="pill">16 Ambient Grand</span>
+</p>
+
+<h2>Editor page bytes</h2>
+<table>
+  <tr><th>0x20</th><td>Request the current scene status.</td></tr>
+  <tr><th>0x21</th><td>Save state.</td></tr>
+  <tr><th>0x22</th><td>Stop demo and all notes off.</td></tr>
+  <tr><th>0x23</th><td>Toggle demo.</td></tr>
+  <tr><th>0x24</th><td>All notes off.</td></tr>
+  <tr><th>0x30 [0/1]</th><td>Set or toggle latched sustain.</td></tr>
+  <tr><th>0x40 scene</th><td>Select a factory scene 0–15.</td></tr>
+  <tr><th>0x50 note vel</th><td>Play a note from the page (velocity 0 releases).</td></tr>
+</table>
+<small>Firmware status: <code>joanna|&lt;scene&gt;|&lt;name&gt;</code></small>
+</body>
+</html>
