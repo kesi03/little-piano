@@ -62,7 +62,7 @@ static const vibe_param PARAMS[P_COUNT] = {
   PV("jo_detune", "Unison", 0, 4, 1.0f, "ct"),
   PV("jo_drift", "Note Drift", 0, 1, 0.55f, ""),
   PV("jo_decay", "Decay", 0, 1, 0.62f, ""),
-  PV("jo_release", "Release", 0, 1, 0.52f, ""),
+  PV("jo_release", "Release", 0, 1, 0.70f, ""),
   PV("jo_sympathetic", "Sympathetic", 0, 1, 0.50f, ""),
   PV("jo_duplex", "Duplex", 0, 1, 0.34f, ""),
   PV("jo_duplex_ms", "Duplex Time", 6, 25, 14.0f, "ms"),
@@ -147,9 +147,9 @@ static void post_note(int type, int note, int vel)
 static void post_all_off(void) { post_note(Q_ALL_OFF, 0, 0); }
 
 /* ---- interface state ------------------------------------------------------ */
-enum { UI_SOUND, UI_ENV, UI_LFO, UI_ARP, UI_FX, UI_SEQ, UI_N };
-static const char *const PAGE_NAMES[UI_N] = { "SOUND", "ENV", "LFO", "ARP", "FX", "SEQ" };
-static const char *const F_LABELS[6] = { "PAGE", "PREV", "DEMO", "NEXT", "HELP", "SAVE" };
+enum { UI_SOUND, UI_ENV, UI_LFO, UI_ARP, UI_FX, UI_SEQ, UI_PRESETS, UI_N };
+static const char *const PAGE_NAMES[UI_N] = { "SOUND", "ENV", "LFO", "ARP", "FX", "SEQ", "SCENES" };
+static const char *const F_LABELS[6] = { "VIEW", "PREV", "DEMO", "NEXT", "HELP", "SAVE" };
 static int ui_page, help;
 static const char *preset_name = "Home Grand";
 static volatile int meter_x1000;
@@ -162,12 +162,14 @@ static const char *const HELP[] = {
   "PADS 1-16", "audition a note and choose one of the 16 factory scenes",
   "K1 - K6", "SOUND ENV LFO ARP FX SEQ",
   "ENC 1 - 4", "the four values on the open page",
-  "ENC A / B", "change page / step scene",
-  "F1 / F6", "next page / save state to the project",
+  "ENC A / B", "change view / step scene",
+  "F1 / F6", "next view / save state to the project",
   "F2 / F4", "previous / next scene",
   "F3 / PLAY", "start or stop the built-in demo",
-  "F5 / HOME", "this overview; HOME again closes it",
-  "DATA+ENTER", "FOCUS: turn DATA, press ENTER to select",
+  "F5 / HOME", "controls overview; HOME again closes it",
+  "SCENES VIEW", "start here: DATA wheel picks a scene, ENTER opens SOUND",
+  "DATA+ENTER", "FOCUS on the six pages: turn DATA, press ENTER",
+  "RETURN", "back to the SCENES start page",
   "REC", "panic: all notes off, demo stopped",
   "EDITOR", "scenes, piano controls, mic positions and character"
 };
@@ -199,7 +201,8 @@ static int page_param(int page, int slot)
     { P_DETUNE, P_DRIFT, P_DUPLEX, P_DUPLEX_MS },
     { P_ARP_ON, P_ARP_RATE, P_ARP_OCTAVE, P_PROGRAM },
     { P_SYMPATHETIC, P_SOUNDBOARD, P_CABINET, P_PEDAL_RES },
-    { P_MIC, P_AMBIENCE, P_TAPE, P_COMPRESSION }
+    { P_MIC, P_AMBIENCE, P_TAPE, P_COMPRESSION },
+    { P_PROGRAM, P_PROGRAM, P_PROGRAM, P_PROGRAM }
   };
   return ids[page][slot];
 }
@@ -249,6 +252,22 @@ static void nudge(int id, float d)
   float step = PARAMS[id].steps > 1 ? 1.0f : (PARAMS[id].max - PARAMS[id].min) / 100.0f;
   if (PARAMS[id].max - PARAMS[id].min <= 4.0f) step = 0.05f;
   set_param(id, ui_vals[id] + d * step);
+}
+
+static int program_slot(void)
+{
+  int slot = (int)(q1000(aget(&g_params[P_PROGRAM])) + 0.5f);
+  if (slot < 0) slot = 0;
+  if (slot >= JO_PRESET_COUNT) slot = JO_PRESET_COUNT - 1;
+  return slot;
+}
+
+static void step_program(int d)
+{
+  int slot = program_slot() + d;
+  slot %= JO_PRESET_COUNT;
+  if (slot < 0) slot += JO_PRESET_COUNT;
+  set_param(P_PROGRAM, (float)slot);
 }
 
 /* ---- state ---------------------------------------------------------------- */
@@ -557,7 +576,7 @@ void vibe_on_init(float sample_rate)
   vibe_editor_button("SCENES", "PREV", 904);
   vibe_editor_button("SCENES", "NEXT", 905);
 
-  vibe_param_help(P_PROGRAM, "16 factory scenes. Pads also choose a scene and audition a note. F2/F4 steps scenes.");
+  vibe_param_help(P_PROGRAM, "16 factory scenes. The SCENES view is the start page: turn DATA to choose, pads audition. F2/F4 steps scenes.");
   vibe_param_help(P_SUSTAIN, "Latched sustain. CC64 and the rear PEDAL jack override this switch while held.");
   vibe_param_help(P_CHARACTER, "Subdued to Agitated. Changes hammer hardness, resonance, brightness, mic and compression together.");
   vibe_param_help(P_HARDNESS, "Hammer felt. 0 is warm and round, 1 is bright, aggressive and metallic.");
@@ -589,7 +608,7 @@ void vibe_on_init(float sample_rate)
   __atomic_store_n(&demo_cmd, 0, __ATOMIC_RELEASE);
   __atomic_store_n(&demo_playing, 0, __ATOMIC_RELEASE);
   __atomic_store_n(&meter_x1000, 0, __ATOMIC_RELEASE);
-  ui_page = UI_SOUND;
+  ui_page = UI_PRESETS;
   help = 0;
   status_pending = 1;
 }
@@ -603,12 +622,15 @@ static void handle_button(int id)
   }
   switch (id) {
     case VB_F1: ui_page = (ui_page + 1) % UI_N; help = 0; break;
-    case VB_F2: set_param(P_PROGRAM, ui_vals[P_PROGRAM] - 1.0f); break;
+    case VB_F2: step_program(-1); break;
     case VB_F3: case VB_PLAY: toggle_demo(); break;
-    case VB_F4: set_param(P_PROGRAM, ui_vals[P_PROGRAM] + 1.0f); break;
+    case VB_F4: step_program(1); break;
     case VB_F5: case VB_HOME: help = !help; break;
     case VB_F6: store_state(); break;
-    case VB_RETURN: if (help) help = 0; else ui_page = UI_SOUND; break;
+    case VB_RETURN: if (help) help = 0; else ui_page = UI_PRESETS; break;
+    case VB_ENTER: case VB_DATA_PUSH:
+      if (ui_page == UI_PRESETS) { ui_page = UI_SOUND; help = 0; }
+      break;
     case VB_REC: stop_demo(); post_all_off(); break;
     case VB_STOP: stop_demo(); post_all_off(); break;
     default: break;
@@ -659,8 +681,8 @@ void vibe_on_event(const vibe_event *e)
     else if (id == 900) toggle_demo();
     else if (id == 901) { stop_demo(); post_all_off(); }
     else if (id == 902) store_state();
-    else if (id == 903) set_param(P_PROGRAM, ui_vals[P_PROGRAM] - 1.0f);
-    else if (id == 904) set_param(P_PROGRAM, ui_vals[P_PROGRAM] + 1.0f);
+    else if (id == 903) step_program(-1);
+    else if (id == 904 || id == 905) step_program(1);
     return;
   }
   if (r == VF_MOVED) return;
@@ -692,8 +714,8 @@ void vibe_on_event(const vibe_event *e)
       case 901: stop_demo(); post_all_off(); break;
       case 902: store_state(); break;
       case 903: toggle_demo(); break;
-      case 904: set_param(P_PROGRAM, ui_vals[P_PROGRAM] - 1.0f); break;
-      case 905: set_param(P_PROGRAM, ui_vals[P_PROGRAM] + 1.0f); break;
+      case 904: step_program(-1); break;
+      case 905: step_program(1); break;
       default: break;
     }
     return;
@@ -704,8 +726,13 @@ void vibe_on_event(const vibe_event *e)
     float d = e->value;
     if (d == 0.0f) return;
     if (e->id == VE_A) { ui_page = (ui_page + (d > 0 ? 1 : UI_N - 1)) % UI_N; help = 0; return; }
-    if (e->id == VE_B) { set_param(P_PROGRAM, ui_vals[P_PROGRAM] + (d > 0 ? 1.0f : -1.0f)); return; }
-    if (e->id >= VE_1 && e->id <= VE_4) { nudge(page_param(ui_page, e->id - VE_1), d); return; }
+    if (e->id == VE_B) { step_program(d > 0 ? 1 : -1); return; }
+    if (e->id == VE_DATA && ui_page == UI_PRESETS) { step_program(d > 0 ? 1 : -1); return; }
+    if (e->id >= VE_1 && e->id <= VE_4) {
+      if (ui_page == UI_PRESETS) return;
+      nudge(page_param(ui_page, e->id - VE_1), d);
+      return;
+    }
   }
 }
 
@@ -761,10 +788,37 @@ static void format_value(int id, char *buf)
   vg_ftoa(v, PARAMS[id].max - PARAMS[id].min <= 4.0f ? 2 : 1, buf);
 }
 
+static void draw_preset_list(int slot)
+{
+  int i, n = 0;
+  char line[32], num[8];
+  static const uint32_t BG = 0x111319, PANEL = 0x1D222C, ACC = 0xE0B25A;
+  static const uint32_t CREAM = 0xF2EEE6, MUTED = 0x8B96A5;
+
+  append_text(line, &n, "SCENE ");
+  append_number(line, &n, slot + 1);
+  append_text(line, &n, " / 16");
+  vg_text(JO_PRESETS[slot].name, 16, 62, VG_BIG, ACC, VG_LEFT);
+  vg_text(line, 464, 66, VG_SMALL, MUTED, VG_RIGHT);
+  vg_text("DATA WHEEL CHOOSES A SCENE  |  ENTER OPENS SOUND", 16, 88,
+          VG_SMALL, MUTED, VG_LEFT);
+
+  for (i = 0; i < JO_PRESET_COUNT; i++) {
+    int col = i / 8, row = i % 8;
+    int x = col ? 248 : 16, y = 106 + row * 21;
+    int on = i == slot;
+    vg_round(x, y, 216, 18, 3, on ? ACC : PANEL);
+    num[0] = 0;
+    vg_itoa(i + 1, num);
+    vg_text(num, x + 6, y + 2, VG_SMALL, on ? BG : MUTED, VG_LEFT);
+    vg_text(JO_PRESETS[i].name, x + 34, y + 2, VG_SMALL, on ? BG : CREAM, VG_LEFT);
+  }
+}
+
 void vibe_on_draw(uint16_t *fb)
 {
   int i, slot, playing, voices;
-  char val[4][20], line[64];
+  char val[4][20], line[64], num[8];
   static const uint32_t BG = 0x111319, PANEL = 0x1D222C, ACC = 0xE0B25A;
   static const uint32_t CREAM = 0xF2EEE6, MUTED = 0x8B96A5, GREEN = 0x65D69A;
 
@@ -788,89 +842,110 @@ void vibe_on_draw(uint16_t *fb)
     return;
   }
 
-  vf_enable(1);
+  slot = program_slot();
+  playing = __atomic_load_n(&demo_playing, __ATOMIC_ACQUIRE);
+  /* DATA is a scene picker on the start page, so FOCUS stands down there. */
+  vf_enable(ui_page != UI_PRESETS);
   vg_clear(BG);
   vg_rect(0, 0, 480, 9, ACC);
   vg_text("little-piano", 10, 15, VG_BOLD, CREAM, VG_LEFT);
   vg_text(PAGE_NAMES[ui_page], 468, 14, VG_BIG, ACC, VG_RIGHT);
 
-  voices = little_piano_voices();
-  playing = __atomic_load_n(&demo_playing, __ATOMIC_ACQUIRE);
-  line[0] = 0;
-  {
-    int n = 0;
-    append_text(line, &n, preset_name ? preset_name : "");
-    append_text(line, &n, "  /  ");
-    append_text(line, &n, aget(&sustain_manual) || aget(&sustain_midi) || aget(&sustain_pedal) || aget(&sustain_demo)
-                             ? "SUSTAIN ON" : "SUSTAIN OFF");
-  }
-  vg_text(line, 10, 38, VG_SMALL, MUTED, VG_LEFT);
-  vg_itoa(voices, val[0]);
-  vg_text(val[0], 330, 38, VG_SMALL, MUTED, VG_LEFT);
-  vg_text("VOICES", 365, 38, VG_SMALL, MUTED, VG_LEFT);
-  if (playing) vg_text("DEMO", 420, 38, VG_SMALL, GREEN, VG_LEFT);
+  if (ui_page == UI_PRESETS) {
+    draw_preset_list(slot);
+  } else {
+    voices = little_piano_voices();
+    line[0] = 0;
+    {
+      int n = 0;
+      append_text(line, &n, preset_name ? preset_name : "");
+      append_text(line, &n, "  /  ");
+      append_text(line, &n, aget(&sustain_manual) || aget(&sustain_midi) || aget(&sustain_pedal) || aget(&sustain_demo)
+                               ? "SUSTAIN ON" : "SUSTAIN OFF");
+    }
+    vg_text(line, 10, 38, VG_SMALL, MUTED, VG_LEFT);
+    vg_itoa(voices, val[0]);
+    vg_text(val[0], 330, 38, VG_SMALL, MUTED, VG_LEFT);
+    vg_text("VOICES", 365, 38, VG_SMALL, MUTED, VG_LEFT);
+    if (playing) vg_text("DEMO", 420, 38, VG_SMALL, GREEN, VG_LEFT);
 
-  vf_begin();
-  for (i = 0; i < 4; i++) {
-    int id = page_param(ui_page, i);
-    int y = 56 + i * 47;
-    float step = PARAMS[id].steps > 1 ? 1.0f
-                                      : (PARAMS[id].max - PARAMS[id].min) / 100.0f;
-    if (PARAMS[id].max - PARAMS[id].min <= 4.0f) step = 0.05f;
-    vg_round(8, y, 464, 42, 5, PANEL);
-    vg_text(PARAMS[id].name, 18, y + 3, VG_SMALL, MUTED, VG_LEFT);
-    format_value(id, val[i]);
-    vg_text(val[i], 460, y + 2, VG_BIG, CREAM, VG_RIGHT);
-    vf_value(id, 8, y, 464, 42, &ui_vals[id], PARAMS[id].min, PARAMS[id].max, step);
-  }
+    for (i = 0; i < 4; i++) {
+      int id = page_param(ui_page, i);
+      int y = 56 + i * 47;
+      float step = PARAMS[id].steps > 1 ? 1.0f
+                                        : (PARAMS[id].max - PARAMS[id].min) / 100.0f;
+      if (PARAMS[id].max - PARAMS[id].min <= 4.0f) step = 0.05f;
+      vg_round(8, y, 464, 42, 5, PANEL);
+      vg_text(PARAMS[id].name, 18, y + 3, VG_SMALL, MUTED, VG_LEFT);
+      format_value(id, val[i]);
+      vg_text(val[i], 460, y + 2, VG_BIG, CREAM, VG_RIGHT);
+      vf_value(id, 8, y, 464, 42, &ui_vals[id], PARAMS[id].min, PARAMS[id].max, step);
+    }
 
-  vg_round(8, 244, 464, 26, 4, PANEL);
-  {
-    int level = aget(&meter_x1000);
-    int w = level * 460 / 1000;
-    if (w < 0) w = 0;
-    if (w > 460) w = 460;
-    vg_rect(10, 255, w, 4, GREEN);
+    vg_round(8, 244, 464, 26, 4, PANEL);
+    {
+      int level = aget(&meter_x1000);
+      int w = level * 460 / 1000;
+      if (w < 0) w = 0;
+      if (w > 460) w = 460;
+      vg_rect(10, 255, w, 4, GREEN);
+    }
   }
 
   vg_round(8, 274, 82, 18, 3, PANEL);
   vg_text(playing ? "STOP DEMO" : "DEMO", 12, 275, VG_SMALL, CREAM, VG_LEFT);
-  vf_button(900, 8, 274, 82, 18);
   vg_round(96, 274, 82, 18, 3, PANEL);
   vg_text("PANIC", 100, 275, VG_SMALL, CREAM, VG_LEFT);
-  vf_button(901, 96, 274, 82, 18);
   vg_round(184, 274, 82, 18, 3, PANEL);
   vg_text("SAVE", 188, 275, VG_SMALL, CREAM, VG_LEFT);
-  vf_button(902, 184, 274, 82, 18);
   vg_round(272, 274, 82, 18, 3, PANEL);
   vg_text("< SCENE", 276, 275, VG_SMALL, CREAM, VG_LEFT);
-  vf_button(903, 272, 274, 82, 18);
   vg_round(360, 274, 112, 18, 3, PANEL);
   vg_text("SCENE >", 364, 275, VG_SMALL, CREAM, VG_LEFT);
-  vf_button(904, 360, 274, 112, 18);
 
-  for (i = 0; i < 6; i++) {
+  for (i = 0; i < 6; i++)
     vg_text(F_LABELS[i], 8 + i * 79, 297, VG_SMALL, MUTED, VG_LEFT);
-    vf_key(VB_F1 + i, 8 + i * 79, 277, 76, 18);
-  }
   for (i = 0; i < 6; i++) {
     int on = i == ui_page;
     vg_round(4 + i * 79, 305, 76, 12, 3, on ? ACC : PANEL);
     vg_text(PAGE_NAMES[i], 8 + i * 79, 304, VG_SMALL, on ? BG : MUTED, VG_LEFT);
-    vf_key(VB_K1 + i, 4 + i * 79, 304, 76, 14);
     vibe_led_button(VB_K1 + i, ACC, on ? 0.8f : 0.08f);
   }
-  vf_end(ACC);
 
-  slot = (int)(q1000(aget(&g_params[P_PROGRAM])) + 0.5f);
+  if (ui_page != UI_PRESETS) {
+    vf_begin();
+    for (i = 0; i < 4; i++) {
+      int id = page_param(ui_page, i);
+      float step = PARAMS[id].steps > 1 ? 1.0f
+                                        : (PARAMS[id].max - PARAMS[id].min) / 100.0f;
+      if (PARAMS[id].max - PARAMS[id].min <= 4.0f) step = 0.05f;
+      vf_value(id, 8, 56 + i * 47, 464, 42, &ui_vals[id], PARAMS[id].min, PARAMS[id].max, step);
+    }
+    vf_button(900, 8, 274, 82, 18);
+    vf_button(901, 96, 274, 82, 18);
+    vf_button(902, 184, 274, 82, 18);
+    vf_button(903, 272, 274, 82, 18);
+    vf_button(904, 360, 274, 112, 18);
+    for (i = 0; i < 6; i++) vf_key(VB_F1 + i, 8 + i * 79, 277, 76, 18);
+    for (i = 0; i < 6; i++) vf_key(VB_K1 + i, 4 + i * 79, 304, 76, 14);
+    vf_end(ACC);
+  }
+
   for (i = 0; i < 16; i++)
     vibe_led_pad(i, ACC, i == slot ? 0.75f : 0.06f);
   for (i = 0; i < 6; i++) vibe_label(VB_F1 + i, F_LABELS[i]);
   for (i = 0; i < 6; i++) vibe_label(VB_K1 + i, PAGE_NAMES[i]);
   vibe_link_page(PAGE_NAMES[ui_page]);
-  for (i = 0; i < 4; i++) {
-    int id = page_param(ui_page, i);
-    format_value(id, val[i]);
-    vibe_link_encoder(VE_1 + i, PARAMS[id].name, val[i]);
+  if (ui_page == UI_PRESETS) {
+    vibe_link_encoder(VE_DATA, "Scene", JO_PRESETS[slot].name);
+    num[0] = 0;
+    vg_itoa(slot + 1, num);
+    vibe_link_encoder(VE_B, "Scene step", num);
+  } else {
+    for (i = 0; i < 4; i++) {
+      int id = page_param(ui_page, i);
+      format_value(id, val[i]);
+      vibe_link_encoder(VE_1 + i, PARAMS[id].name, val[i]);
+    }
   }
 }

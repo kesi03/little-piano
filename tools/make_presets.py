@@ -17,7 +17,7 @@ FIELDS = [
 BASE = {
     "character": 0.32, "hardness": 0.32, "hammer_noise": 0.18,
     "hammer_attack": 0.70, "brightness": 0.52, "detune": 1.0, "drift": 0.55,
-    "decay": 0.62, "release": 0.52, "sympathetic": 0.50, "duplex": 0.34,
+    "decay": 0.62, "release": 0.70, "sympathetic": 0.50, "duplex": 0.34,
     "duplex_ms": 14.0, "soundboard": 0.55, "cabinet": 0.35,
     "pedal_res": 0.45, "mech_level": 0.12, "key_noise": 0.50,
     "pedal_noise": 0.45, "damper_noise": 0.38, "mic": 1.0, "ambience": 0.16,

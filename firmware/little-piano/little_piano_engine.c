@@ -35,7 +35,8 @@ typedef struct {
   float ap_a1[JO_STRINGS][2], ap_a2[JO_STRINGS][2];
   float hammer_env, hammer_dec, hammer_a, hammer_lp[4], attack_mix, bridge;
   float pan, drift, variation, damp, rel_s, bridge_norm;
-  float hammer_bright, hammer_core, attack_len, attack_lp;
+  float hammer_bright, hammer_core, attack_len, attack_lp, attack_lp_a;
+  int attack_damp_len;
 } jo_voice;
 
 typedef struct {
@@ -82,7 +83,7 @@ static const float AL_HZ[JO_ALIQUOT_MODES] = { 2400.0f, 3100.0f, 3900.0f, 5200.0
 static float BD_Y1[JO_BODY_MODES], BD_Y2[JO_BODY_MODES];
 static vd_svf BODY_MID, BODY_PRES;
 static vd_svf_c BODY_MID_C, BODY_PRES_C;
-static float BODY_LP, BODY_HP_A, BRIGHT_COEF, ATTACK_LP_A, DC_A;
+static float BODY_LP, BODY_HP_A, BRIGHT_COEF, ATTACK_LP_HZ, DC_A;
 static float BD_A1[JO_BODY_MODES], BD_A2[JO_BODY_MODES], BD_B0[JO_BODY_MODES];
 static const float BD_HZ[JO_BODY_MODES] = {
   95.0f, 180.0f, 320.0f, 640.0f, 1250.0f, 48.0f, 240.0f
@@ -161,7 +162,9 @@ static void resonator(float *y1, float *y2, float a1, float a2, float b0, float 
 static void mode_coef(float *a1, float *a2, float *b0, float hz, float q, float gain)
 {
   float r = 1.0f - 3.14159265f * hz / (q * SR);
-  if (r > 0.9995f) r = 0.9995f;
+  /* Low soundboard modes need a longer ring than the old 0.9995 ceiling.
+   * High modes never reach it, so this only affects the wooden body. */
+  if (r > 0.9999f) r = 0.9999f;
   if (r < 0.90f) r = 0.90f;
   *a1 = 2.0f * r * vd_sin(hz / SR + 0.25f);
   *a2 = -r * r;
@@ -381,8 +384,10 @@ static void compute_block_coeffs(void)
   BRIGHT_COEF = 1.0f - vd_coef(0.045f, SR);
   /* Sub-audio DC stopper; with b <= 1 the loop gain stays <= 1 everywhere. */
   DC_A = 1.0f - vd_coef(1.0f / (JO_TWOPI * 0.5f), SR);
-  /* Felt absorbs the first high-frequency edge; the filter opens in ~24 ms. */
-  ATTACK_LP_A = 1.0f - vd_coef(1.0f / (JO_TWOPI * 850.0f), SR);
+  /* Felt absorbs the first high-frequency edge while the string settles. */
+  ATTACK_LP_HZ = 900.0f + 200.0f * E.soundboard - 120.0f * E.felt;
+  if (ATTACK_LP_HZ < 750.0f) ATTACK_LP_HZ = 750.0f;
+  if (ATTACK_LP_HZ > 1250.0f) ATTACK_LP_HZ = 1250.0f;
   vd_svf_set(&MIC_C[0], MIC_LOW, 0.707f, SR);
   vd_svf_set(&MIC_C[1], MIC_LOW, 0.707f, SR);
   /* Broad soundboard presence: the wooden midrange, not a 1 kHz peak. */
@@ -404,19 +409,24 @@ static void compute_block_coeffs(void)
     SY_PAN[i] = ((i % 6) - 2.5f) * 0.12f;
   }
 
-  for (m = 0; m < JO_BODY_MODES; m++) {
-    float gains[JO_BODY_MODES];
-    float q = (m < 5 ? 6.0f : 9.0f) + 5.0f * E.cabinet;
-    gains[0] = 0.90f + 0.40f * E.pedal_res;
-    gains[1] = 0.75f;
-    gains[2] = 0.85f + 0.25f * E.brightness;
-    gains[3] = 0.38f + 0.20f * E.brightness;
-    gains[4] = 0.22f + 0.16f * E.brightness;
-    gains[5] = 0.45f * E.cabinet;
-    gains[6] = 0.02f * E.cabinet;
-    if (E.body == 1) gains[1] *= 1.25f;       /* upright box */
-    if (E.body == 2 || E.body == 3) gains[3] *= 1.35f;
-    mode_coef(&BD_A1[m], &BD_A2[m], &BD_B0[m], BD_HZ[m], q, gains[m]);
+  /* Keep the plate bandwidth wide; the wooden bloom comes from the per-note
+   * low-mode excitation below, not from narrowing the resonances. */
+  {
+    static const float BD_Q[JO_BODY_MODES] = { 6.0f, 6.0f, 6.0f, 6.0f, 6.0f, 9.0f, 9.0f };
+    for (m = 0; m < JO_BODY_MODES; m++) {
+      float gains[JO_BODY_MODES];
+      float q = BD_Q[m] + 5.0f * E.cabinet;
+      gains[0] = 0.90f + 0.40f * E.pedal_res;
+      gains[1] = 0.75f;
+      gains[2] = 0.85f + 0.25f * E.brightness;
+      gains[3] = 0.38f + 0.20f * E.brightness;
+      gains[4] = 0.22f + 0.16f * E.brightness;
+      gains[5] = 0.45f * E.cabinet;
+      gains[6] = 0.02f * E.cabinet;
+      if (E.body == 1) gains[1] *= 1.25f;     /* upright box */
+      if (E.body == 2 || E.body == 3) gains[3] *= 1.35f;
+      mode_coef(&BD_A1[m], &BD_A2[m], &BD_B0[m], BD_HZ[m], q, gains[m]);
+    }
   }
 
   /* Aliquot modes ring briefly on attacks and with the duplex colour. */
@@ -466,7 +476,7 @@ void little_piano_init(float sr)
   CTRL.detune = 1.0f;
   CTRL.drift = 0.55f;
   CTRL.decay = 0.62f;
-  CTRL.release = 0.52f;
+  CTRL.release = 0.70f;
   CTRL.sympathetic = 0.50f;
   CTRL.duplex = 0.34f;
   CTRL.duplex_ms = 14.0f;
@@ -498,6 +508,8 @@ void little_piano_init(float sr)
     V[v].attack_mix = 0.0f;
     V[v].attack_len = 0.0f;
     V[v].attack_lp = 0.0f;
+    V[v].attack_lp_a = 0.0f;
+    V[v].attack_damp_len = 1;
     for (s = 0; s < JO_STRINGS; s++) {
       V[v].len[s] = 512;
       V[v].pos[s] = 0;
@@ -567,6 +579,8 @@ void little_piano_reset(void)
     V[v].attack_mix = 0.0f;
     V[v].attack_len = 0.0f;
     V[v].attack_lp = 0.0f;
+    V[v].attack_lp_a = 0.0f;
+    V[v].attack_damp_len = 1;
     V[v].damp = 1.0f;
     V[v].rel_s = 0.0f;
     V[v].bridge_norm = 1.0f;
@@ -742,10 +756,23 @@ void little_piano_note_on(int note, int vel)
   }
   for (i = 0; i < 4; i++) V[v].hammer_lp[i] = 0.0f;
   V[v].attack_lp = 0.0f;
-  V[v].attack_len = (0.0006f + 0.0003f * soft - 0.0002f * core) * SR;
+  /* A measured piano hammer loads the string over a few milliseconds.  The
+   * old 0.6 ms ramp made every note start like a pluck; this longer, felt-
+   * dependent rise keeps the strike but lets the tone bloom into the body. */
+  V[v].attack_len = (0.0018f + 0.0014f * soft - 0.0007f * core) * SR;
   if (V[v].attack_len < 1.0f) V[v].attack_len = 1.0f;
-  /* Only soft felt needs the slow opening filter; hard notes keep their edge. */
-  V[v].attack_mix = soft;
+  /* Damping is how the hammer leaves the string: the felt keeps a hand on the
+   * upper partials for a few tens of milliseconds, then opens into the ringing
+   * tone.  Even a hard blow gets a short, physical contact loss. */
+  V[v].attack_mix = clamp01(0.10f + 0.42f * soft + 0.12f * mid + 0.10f * E.felt);
+  V[v].attack_damp_len = (int)((0.018f + 0.045f * soft + 0.012f * mid
+                               + 0.020f * E.felt) * SR);
+  if (V[v].attack_damp_len < 1) V[v].attack_damp_len = 1;
+  {
+    float damp_hz = vd_clamp(ATTACK_LP_HZ + 180.0f * soft - 80.0f * core,
+                             750.0f, 1300.0f);
+    V[v].attack_lp_a = 1.0f - vd_coef(1.0f / (JO_TWOPI * damp_hz), SR);
+  }
 
   /* T60, not a per-loop coefficient.  The old exp(-1/(ds*SR)) was applied
    * once per string period, so bass notes rang for minutes.  This is a
@@ -898,6 +925,18 @@ void little_piano_note_on(int note, int vel)
     mean /= (float)len;
     for (i = 0; i < len; i++) LINE[v][s][i] -= mean;
     for (i = len; i < JO_LINE; i += 64) LINE[v][s][i] = 0.0f;
+  }
+  /* The hammer also kicks the board through the pin block.  A short modal
+   * impulse gives the attack a wooden body without changing the strings'
+   * damping, pitch or long decay. */
+  {
+    float wood = 0.00016f * vd_pow(vel0, 1.35f)
+                 * (0.55f + 0.45f * E.soundboard)
+                 * (0.70f + 0.30f * E.cabinet);
+    BD_Y1[0] += wood;
+    BD_Y1[1] += wood * 0.70f;
+    BD_Y1[2] += wood * 0.35f;
+    BD_Y1[5] += wood * 0.60f * E.cabinet;
   }
   mechanic(JO_MECH_KEY_DOWN, E.key_noise * vel0 * 0.30f);
 }
@@ -1059,12 +1098,12 @@ void little_piano_render(float *out_l, float *out_r, int n, const little_piano_c
         V[v].hammer_env *= V[v].hammer_dec;
       }
       /* Felt swallows the first bright edge, then releases it as the hammer
-       * settles into the string.  This acts on the voice directly, before the
-       * mic and body colouring. */
+       * settles into the string.  This is a short damping of the string signal,
+       * not a second soundboard layer. */
       {
         float raw_vs = vs;
-        float t = (float)V[v].age / (0.024f * SR);
-        V[v].attack_lp += ATTACK_LP_A * (raw_vs - V[v].attack_lp);
+        float t = (float)V[v].age / (float)V[v].attack_damp_len;
+        V[v].attack_lp += V[v].attack_lp_a * (raw_vs - V[v].attack_lp);
         if (t < 1.0f) {
           float w = t * t * (3.0f - 2.0f * t);
           float mix = 1.0f - V[v].attack_mix * (1.0f - w);
@@ -1132,9 +1171,11 @@ void little_piano_render(float *out_l, float *out_r, int n, const little_piano_c
              + sym_l * 0.05f + sym_r * 0.05f + mech * 0.35f;
       for (j = 0; j < JO_BODY_MODES; j++) {
         float hit = hammer_bus * 4.0f;
-        if (j == 0 || j == 5) hit *= 0.10f;
-        else if (j >= 2 && j <= 4) hit *= 0.60f;
-        else hit *= 0.30f;
+        /* Let the low board and cabinet take the impact as wood, rather than
+         * sending all of it into the upper, metallic modes. */
+        if (j == 0 || j == 5) hit *= 0.36f;
+        else if (j >= 2 && j <= 4) hit *= 0.50f;
+        else hit *= 0.55f;
         resonator(&BD_Y1[j], &BD_Y2[j], BD_A1[j], BD_A2[j], BD_B0[j], excite + hit);
       }
       mid_body = vd_svf_tick(&BODY_MID, &BODY_MID_C, bus).bp;
