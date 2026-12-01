@@ -1,4 +1,4 @@
-# Build joanna from Windows. The vendored SDK's build.sh expects python3; on
+# Build little-piano from Windows. The vendored SDK's build.sh expects python3; on
 # Windows that name can be a Microsoft Store alias, so point it at real python.exe.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -25,7 +25,7 @@ $env:PATH = "$shimDir;$env:PATH"
 $env:ZIG = $zig
 Push-Location (Join-Path $root 'sdk')
 try {
-  sh tools/build.sh ../firmware/joanna
+  sh tools/build.sh ../firmware/little-piano
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
   Pop-Location

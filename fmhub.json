@@ -5,7 +5,7 @@
     "synth",
     "piano"
   ],
-  "cheat": "https://github.com/kesi03/joanna/blob/master/joanna.cheat.html",
+  "cheat": "https://github.com/kesi03/little-piano/blob/master/little-piano.cheat.html",
   "image": "docs/card.png",
   "color": "#E0B25A",
   "sounds": "original DSP: no samples, no impulse responses and no third-party sound data"

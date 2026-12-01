@@ -1,4 +1,4 @@
-/* Joanna -- a non-sampled piano recording system for VIBE FM.
+/* Little Piano -- a non-sampled piano recording system for VIBE FM.
  *
  * The engine is a fixed-memory, allocation-free audio-flow module.  Every note
  * is three slightly detuned Karplus-Strong strings struck by a nonlinear
@@ -10,8 +10,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#ifndef JOANNA_ENGINE_H
-#define JOANNA_ENGINE_H
+#ifndef LITTLE_PIANO_ENGINE_H
+#define LITTLE_PIANO_ENGINE_H
 
 #include "vibe.h"
 
@@ -55,7 +55,7 @@ typedef struct {
   float inharmonicity;  /* stiffness / stretched partials */
   float body;           /* 0 grand, 1 upright, 2 tack, 3 saloon, 4 honky-tonk, 5 felt, 6 tape */
   float felt;           /* felt-piano damping and muting */
-} joanna_ctrl;
+} little_piano_ctrl;
 
 enum {
   JO_MECH_KEY_DOWN = 0,
@@ -65,15 +65,15 @@ enum {
   JO_MECH_DAMPER_LIFT
 };
 
-void joanna_init(float sr);
-void joanna_reset(void);
-void joanna_set_ctrl(const joanna_ctrl *c);
-void joanna_set_diag(int mask);          /* JO_DIAG_* bits; JO_DIAG_ALL = normal */
-void joanna_set_sustain(int on);
-void joanna_note_on(int note, int vel);
-void joanna_note_off(int note);
-void joanna_all_off(void);
-void joanna_render(float *l, float *r, int n, const joanna_ctrl *c);
-int joanna_voices(void);
+void little_piano_init(float sr);
+void little_piano_reset(void);
+void little_piano_set_ctrl(const little_piano_ctrl *c);
+void little_piano_set_diag(int mask);          /* JO_DIAG_* bits; JO_DIAG_ALL = normal */
+void little_piano_set_sustain(int on);
+void little_piano_note_on(int note, int vel);
+void little_piano_note_off(int note);
+void little_piano_all_off(void);
+void little_piano_render(float *l, float *r, int n, const little_piano_ctrl *c);
+int little_piano_voices(void);
 
-#endif /* JOANNA_ENGINE_H */
+#endif /* LITTLE_PIANO_ENGINE_H */

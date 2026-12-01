@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Joanna · VIBE FM</title>
+<title>Little Piano · VIBE FM</title>
 <style>
   :root { --bg:#111319; --panel:#1b2029; --line:#303846; --text:#f2eee6; --muted:#9aa6b6; --acc:#e0b25a; --good:#65d69a; }
   * { box-sizing:border-box }
@@ -49,7 +49,7 @@
 </head>
 <body>
 <header>
-  <h1>joanna <span>·</span> physical piano</h1>
+  <h1>little-piano <span>·</span> physical piano</h1>
   <span class="pill" id="status">loading…</span>
   <span class="pill on" id="scene-pill">01</span>
   <span class="pill" id="preset-pill">Home Grand</span>
@@ -110,7 +110,7 @@
   const diagParam = vibe.byId('jo_diag');
   const held = new Set();
   const controls = new Map();
-  let status = ['joanna', '0', 'Home Grand'];
+  let status = ['little-piano', '0', 'Home Grand'];
 
   const SCENES = ['Home Grand','Concert Grand','Jazz Grand','Studio Grand','Upright','Tack Piano','Saloon Piano','Honky Tonk','Felt Piano','Tape Piano','Close Mic','Warm Room','Deep Sustain','Upright Mono','Saloon Honky','Ambient Grand'];
   const MICS = ['Close','Jazz','Floor','Vintage Mono','Ambience'];
@@ -263,7 +263,7 @@
     let text = '';
     try { text = new TextDecoder().decode(bytes); }
     catch (_) { text = Array.from(bytes, (b) => String.fromCharCode(b)).join(''); }
-    if (!text.startsWith('joanna|')) return;
+    if (!text.startsWith('little-piano|')) return;
     status = text.split('|');
     $('status').textContent = status.slice(2).join(' · ') || 'ready';
     renderScenes(); update(vibe.values);

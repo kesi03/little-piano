@@ -1,11 +1,11 @@
-/* Joanna -- non-sampled piano engine.  See joanna_engine.h.
+/* Little Piano -- non-sampled piano engine.  See little_piano_engine.h.
  *
  * Signal order: hammer -> three strings -> duplex resonance -> sympathetic
  * strings -> soundboard -> cabinet -> pedal/mechanics -> microphones -> room.
  * Everything is fixed memory and audio-flow safe.
  */
 #include <stdint.h>
-#include "joanna_engine.h"
+#include "little_piano_engine.h"
 #include "vibe_dsp.h"
 
 #define JO_VOICES       32
@@ -50,7 +50,7 @@ typedef struct {
 
 static jo_voice V[JO_VOICES];
 static float LINE[JO_VOICES][JO_STRINGS][JO_LINE];
-static joanna_ctrl CTRL;
+static little_piano_ctrl CTRL;
 static jo_eff E;
 static float SR = 48000.0f;
 static int SUSTAIN;
@@ -340,7 +340,7 @@ static void compute_eff(void)
   /* The loop filter must stay near unity at the fundamental or it silently
    * eats the T60 we set below.  A higher pole cutoff still attenuates upper
    * partials, so brightness remains a colour rather than a decay control. */
-  E.string_alpha = 0.450f + 0.200f * E.brightness;
+  E.string_alpha = 0.220f + 0.160f * E.brightness;
   /* Keep the duplex a colour, not a second instrument. */
   E.dup_fb = 0.06f + 0.20f * E.duplex;
 }
@@ -348,7 +348,7 @@ static void compute_eff(void)
 static void compute_block_coeffs(void)
 {
   static const float LOWS[5] = { 4200.0f, 3800.0f, 3600.0f, 3200.0f, 3800.0f };
-  static const float HIGHS[5] = { 210.0f, 215.0f, 220.0f, 260.0f, 220.0f };
+  static const float HIGHS[5] = { 110.0f, 130.0f, 140.0f, 90.0f, 140.0f };
   static const float PRES[5] = { 0.08f, 0.18f, 0.14f, 0.05f, 0.14f };
   static const float DRIVE[5] = { 0.02f, 0.04f, 0.09f, 0.22f, 0.04f };
   static const float ROOM[5] = { 0.01f, 0.06f, 0.09f, 0.02f, 0.42f };
@@ -386,7 +386,7 @@ static void compute_block_coeffs(void)
   vd_svf_set(&MIC_C[0], MIC_LOW, 0.707f, SR);
   vd_svf_set(&MIC_C[1], MIC_LOW, 0.707f, SR);
   /* Broad soundboard presence: the wooden midrange, not a 1 kHz peak. */
-  vd_svf_set(&BODY_MID_C, 600.0f, 0.70f, SR);
+  vd_svf_set(&BODY_MID_C, 430.0f, 0.70f, SR);
   vd_svf_set(&BODY_PRES_C, 2200.0f, 0.75f, SR);
 
   DUP_LEN = (int)(SR * E.duplex_ms * 0.001f);
@@ -452,7 +452,7 @@ static void compute_block_coeffs(void)
   }
 }
 
-void joanna_init(float sr)
+void little_piano_init(float sr)
 {
   int i, v, s, k, c;
   SR = sr > 1000.0f ? sr : 48000.0f;
@@ -546,10 +546,10 @@ void joanna_init(float sr)
   SUSTAIN = 0;
   __atomic_store_n(&JO_DIAG, JO_DIAG_ALL, __ATOMIC_RELEASE);
   compute_block_coeffs();
-  joanna_reset();
+  little_piano_reset();
 }
 
-void joanna_reset(void)
+void little_piano_reset(void)
 {
   int v, s, i, c, k;
   for (v = 0; v < JO_VOICES; v++) {
@@ -625,19 +625,19 @@ void joanna_reset(void)
   COMP_ENV = 1.0f;
 }
 
-void joanna_set_ctrl(const joanna_ctrl *c)
+void little_piano_set_ctrl(const little_piano_ctrl *c)
 {
   if (!c) return;
   CTRL = *c;
   compute_eff();
 }
 
-void joanna_set_diag(int mask)
+void little_piano_set_diag(int mask)
 {
   __atomic_store_n(&JO_DIAG, mask & JO_DIAG_ALL, __ATOMIC_RELEASE);
 }
 
-void joanna_set_sustain(int on)
+void little_piano_set_sustain(int on)
 {
   int i;
   on = on ? 1 : 0;
@@ -667,7 +667,7 @@ static void mechanic(int kind, float amp)
   if (amp > MECH_ENV[kind]) MECH_ENV[kind] = amp;
 }
 
-void joanna_note_on(int note, int vel)
+void little_piano_note_on(int note, int vel)
 {
   int v = -1, s, i, k;
   int oldest = -1, oldest_rel = -1;
@@ -675,7 +675,7 @@ void joanna_note_on(int note, int vel)
   float attack_s, t60, stiff, f, step, r2;
   float press, soft, mid, core, eff_hard, zone_bright, zone_noise;
 
-  if (vel <= 0) { joanna_note_off(note); return; }
+  if (vel <= 0) { little_piano_note_off(note); return; }
   note = vd_clamp(note, JO_MIN_NOTE, 108);
   for (i = 0; i < JO_VOICES; i++) {
     if (!V[i].active) { v = i; break; }
@@ -751,7 +751,7 @@ void joanna_note_on(int note, int vel)
    * once per string period, so bass notes rang for minutes.  This is a
    * realistic 25 s at A0 falling to a few seconds in the treble, then scaled
    * by the player's Decay control and the existing voicing modifiers. */
-  t60 = 25.0f * vd_exp2(-(float)(note - JO_MIN_NOTE) / 36.0f);
+  t60 = 32.0f * vd_exp2(-(float)(note - JO_MIN_NOTE) / 36.0f);
   t60 *= 0.24f + 0.90f * E.decay;
   t60 *= 0.92f + 0.08f * V[v].variation;
   if (E.felt > 0.0f) t60 *= 1.0f - 0.62f * E.felt;
@@ -768,6 +768,10 @@ void joanna_note_on(int note, int vel)
                      + 0.02f * eff_hard, 0.0f, 0.98f);
   steady_br = vd_clamp(0.12f + 0.07f * E.brightness
                        + 0.04f * V[v].hammer_bright, 0.0f, 0.98f);
+  /* The bridge sees the speaking-length fundamental, not the detuned last
+   * unison.  This one transform sets both the force pickup and the amount of
+   * common motion shared between the strings of the unison. */
+  V[v].bridge_norm = 1.0f / vd_maxf(JO_TWOPI * vd_mtof(note) / SR, 0.001f);
 
   for (s = 0; s < V[v].nstr; s++) {
     float cents, hz, target, line_target, apd = 0.0f, fd0 = 0.0f, fdS = 0.0f;
@@ -835,8 +839,11 @@ void joanna_note_on(int note, int vel)
     b0 = vd_clamp(base_br * (1.0f + 0.035f * sv), 0.0f, 0.98f);
     loop_resp(b0, E.string_alpha, w0, &mag0, &fd0);
     loop_resp(steady_br, E.string_alpha, w0, &magS, &fdS);
-    b0 = comp_b(b0, E.string_alpha, w0, 0.9999f);
-    steady_br = comp_b(steady_br, E.string_alpha, w0, 0.9999f);
+    /* Piano strings lose upper partials faster than the fundamental.  Leaving
+     * a little loop loss at f0 is what lets the mixed low-pass attenuate the
+     * harmonics instead of being bypassed almost completely. */
+    b0 = comp_b(b0, E.string_alpha, w0, 0.995f);
+    steady_br = comp_b(steady_br, E.string_alpha, w0, 0.997f);
     /* Keep the phase correction of the final (bright) filter. */
     loop_resp(steady_br, E.string_alpha, w0, &magS, &fdS);
     line_target = target - apd - fdS;
@@ -855,7 +862,6 @@ void joanna_note_on(int note, int vel)
     V[v].yp[s] = 0.0f;
     V[v].lp_gain[s] = 1.0f;
     V[v].lp_gain_tgt[s] = 1.0f;
-    V[v].bridge_norm = 1.0f / vd_maxf(w0, 0.001f);
     ds = t60 * (1.0f + 0.030f * sv + 0.012f * V[v].variation);
     if (ds < 0.15f) ds = 0.15f;
     /* renew is applied once per delay-line pass, whose period is len/SR. */
@@ -896,7 +902,7 @@ void joanna_note_on(int note, int vel)
   mechanic(JO_MECH_KEY_DOWN, E.key_noise * vel0 * 0.30f);
 }
 
-void joanna_note_off(int note)
+void little_piano_note_off(int note)
 {
   int i, any = 0;
   float rel;
@@ -920,7 +926,7 @@ void joanna_note_off(int note)
   if (any) mechanic(JO_MECH_KEY_UP, E.key_noise * 0.34f);
 }
 
-void joanna_all_off(void)
+void little_piano_all_off(void)
 {
   int i, s;
   float rel;
@@ -935,21 +941,21 @@ void joanna_all_off(void)
   for (i = 0; i < 5; i++) MECH_ENV[i] = 0.0f;
 }
 
-int joanna_voices(void)
+int little_piano_voices(void)
 {
   int i, n = 0;
   for (i = 0; i < JO_VOICES; i++) if (V[i].active) n++;
   return n;
 }
 
-void joanna_render(float *out_l, float *out_r, int n, const joanna_ctrl *c)
+void little_piano_render(float *out_l, float *out_r, int n, const little_piano_ctrl *c)
 {
   float comp_coef = 1.0f - vd_coef(0.025f, SR);
   int i, v, s;
   int diag = __atomic_load_n(&JO_DIAG, __ATOMIC_ACQUIRE);
 
   if (!out_l || !out_r || n <= 0) return;
-  if (c) joanna_set_ctrl(c);
+  if (c) little_piano_set_ctrl(c);
   compute_block_coeffs();
 
   for (i = 0; i < n; i++) {
@@ -957,6 +963,7 @@ void joanna_render(float *out_l, float *out_r, int n, const joanna_ctrl *c)
     float sym_l = 0.0f, sym_r = 0.0f, body = 0.0f, body_low = 0.0f;
     float body_low_mid = 0.0f, mid_body = 0.0f, pres_body = 0.0f;
     float hi_trans = 0.0f, aliquot = 0.0f, hammer_bus = 0.0f;
+    float bridge_force = 0.0f;
     float dup_l, dup_r, dry_l, dry_r, l, r;
     float click, mech;
     int j, h;
@@ -979,15 +986,19 @@ void joanna_render(float *out_l, float *out_r, int n, const joanna_ctrl *c)
       avg *= 1.0f / (float)nstr;
       for (s = 0; s < nstr; s++) {
         int pos = V[v].pos[s], next = pos + 1;
-        float y = y3[s], lp, renew, bright;
+        float y = y3[s], yc, lp, renew, bright;
         if (next >= V[v].len[s]) next = 0;
-        lp = V[v].lp[s] + E.string_alpha * (y - V[v].lp[s]);
+        /* The three strings meet at one bridge pin.  A small share of the
+         * common motion is exchanged before the loop filter, the signal-space
+         * equivalent of displacement continuity and the shared hammer shank. */
+        yc = y + V[v].bridge * 0.18f * (avg - y);
+        lp = V[v].lp[s] + E.string_alpha * (yc - V[v].lp[s]);
         V[v].lp[s] = lp;
         /* Bright hammer contact darkens into the string's steady tone. */
         bright = V[v].br[s] + (V[v].br_tgt[s] - V[v].br[s]) * BRIGHT_COEF;
         V[v].br[s] = bright;
         V[v].lp_gain[s] += (V[v].lp_gain_tgt[s] - V[v].lp_gain[s]) * BRIGHT_COEF;
-        renew = (y * bright + lp * (1.0f - bright)) * V[v].lp_gain[s];
+        renew = (yc * bright + lp * (1.0f - bright)) * V[v].lp_gain[s];
         /* Gain above one at the fundamental is safe; the loop high-pass makes
          * the net gain fall to zero at DC and at sub-fundamental modes. */
         {
@@ -1019,12 +1030,15 @@ void joanna_render(float *out_l, float *out_r, int n, const joanna_ctrl *c)
            * at the same level while adding the upper partials a real bridge
            * radiates. */
           float w = 1.0f;
-          float pickup = y * 0.70f
-                       + (y - V[v].yp[s]) * V[v].bridge_norm * 0.30f;
-          V[v].yp[s] = y;
+          float pickup = y * 0.89f
+                       + (yc - V[v].yp[s]) * V[v].bridge_norm * 0.11f;
+          V[v].yp[s] = yc;
           if (nstr == 2) w = s == 0 ? 0.60f : 0.40f;
           else if (nstr >= 3) w = s == 0 ? 0.50f : (s == 1 ? 0.32f : 0.18f);
           vs += pickup * w;
+          /* Force into the soundboard is closer to string slope than to
+           * displacement; keep this separate from the microphone pickup. */
+          bridge_force += pickup * w;
         }
       }
       for (ns = nstr; ns < JO_STRINGS; ns++) { /* keep old voices from being read after a register change */
@@ -1110,10 +1124,12 @@ void joanna_render(float *out_l, float *out_r, int n, const joanna_ctrl *c)
     hi_trans = bus - BODY_LP;
     if (diag & JO_DIAG_BODY) {
       float excite;
-      /* The board sings on attacks; it should not drone on a held tone.
-       * The filtered hammer noise excites the mid modes most, so the strike
-       * has weight without becoming a sub-bass thud. */
-      excite = hi_trans * 0.32f + sym_l * 0.05f + sym_r * 0.05f + mech * 0.35f;
+      /* The board is driven by bridge force, not by a plain signal sum.  The
+       * transient part is retained so the first few milliseconds still have
+       * the hammer edge; subtracting the bus low-pass prevents a sub-bass
+       * drone from the extra slope component. */
+      excite = hi_trans * 0.24f + (bridge_force - BODY_LP) * 0.12f
+             + sym_l * 0.05f + sym_r * 0.05f + mech * 0.35f;
       for (j = 0; j < JO_BODY_MODES; j++) {
         float hit = hammer_bus * 4.0f;
         if (j == 0 || j == 5) hit *= 0.10f;
@@ -1131,8 +1147,8 @@ void joanna_render(float *out_l, float *out_r, int n, const joanna_ctrl *c)
       body = 0.0f;
       for (j = 0; j < 5; j++) body += BD_Y1[j];
       body *= E.soundboard;
-      body += mid_body * 7.00f * E.soundboard;
-      body += pres_body * 2.50f * E.soundboard;
+      body += mid_body * 4.15f * E.soundboard;
+      body += pres_body * 1.30f * E.soundboard;
     }
 
     /* Aliquot overtones live with the duplex layer: a short, bright ringing
@@ -1148,9 +1164,9 @@ void joanna_render(float *out_l, float *out_r, int n, const joanna_ctrl *c)
      * strings and mechanics are colours.  Keeping that balance means switching
      * diagnostic layers does not swing the level by more than a few dB. */
     dry_l = raw_l * 8.50f + sym_l * 0.16f + dup_l * 0.10f * E.duplex
-            + body * 4.60f + aliquot * 0.16f + click * 0.010f;
+            + body * 4.60f + aliquot * 0.08f + click * 0.010f;
     dry_r = raw_r * 8.50f + sym_r * 0.16f + dup_r * 0.10f * E.duplex
-            + body * 4.60f + aliquot * 0.16f + click * 0.010f;
+            + body * 4.60f + aliquot * 0.08f + click * 0.010f;
     dry_l += mech * 0.010f * E.pedal_res;
     dry_r += mech * 0.010f * E.pedal_res;
 
@@ -1190,8 +1206,8 @@ void joanna_render(float *out_l, float *out_r, int n, const joanna_ctrl *c)
       r = vd_tanh(r * k) * (1.0f / (1.0f + 0.55f * MIC_DRIVE));
     }
     /* Direct soundboard/cabinet radiation, centred and below the mic HP. */
-    l += body_low * 32.00f + body_low_mid * 3.00f;
-    r += body_low * 32.00f + body_low_mid * 3.00f;
+    l += body_low * 28.00f + body_low_mid * 2.60f;
+    r += body_low * 28.00f + body_low_mid * 2.60f;
 
     /* Ambience: four fixed combs per side, mixed under the dry piano. */
     {

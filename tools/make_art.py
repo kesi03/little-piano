@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the Joanna tile and hub card: an upright piano, no external assets."""
+"""Draw the Little Piano tile and hub card: an upright piano, no external assets."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -72,7 +72,7 @@ def art(w, h):
 
 def main():
     icon = art(960, 540)
-    icon.save(ROOT / "firmware" / "joanna" / "icon.png", optimize=True)
+    icon.save(ROOT / "firmware" / "little-piano" / "icon.png", optimize=True)
     card = art(1200, 630)
     card.save(ROOT / "docs" / "card.png", optimize=True)
     print("wrote icon.png and docs/card.png")

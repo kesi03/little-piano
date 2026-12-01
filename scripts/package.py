@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Put the licence and cheat sheet inside the joanna firmware zip.
+"""Put the licence and cheat sheet inside the little-piano firmware zip.
 
-Run after the SDK build. The script rebuilds sdk/build/joanna.zip with extra
-files: LICENSE, THIRD-PARTY-NOTICES.md, joanna.cheat.html and the full
+Run after the SDK build. The script rebuilds sdk/build/little-piano.zip with extra
+files: LICENSE, THIRD-PARTY-NOTICES.md, little-piano.cheat.html and the full
 third-party licence/NOTICE texts. The wasm, manifest, icon and Editor page
 produced by the SDK are kept as-is.
 """
@@ -17,12 +17,12 @@ SKIP_PARTS = {".git", "__pycache__", "node_modules", "build", "out", "downloads"
 
 
 def main():
-    fid = "joanna"
+    fid = "little-piano"
     zip_path = ROOT / "sdk" / "build" / f"{fid}.zip"
     if not zip_path.is_file():
         zip_path = ROOT / "build" / f"{fid}.zip"
     if not zip_path.is_file():
-        sys.exit("no built joanna.zip found (looked in sdk/build and build)")
+        sys.exit("no built little-piano.zip found (looked in sdk/build and build)")
 
     with zipfile.ZipFile(zip_path) as zin:
         entries = [(info, zin.read(info.filename)) for info in zin.infolist()]
@@ -35,9 +35,7 @@ def main():
 
     add(ROOT / "LICENSE", "LICENSE")
     add(ROOT / "THIRD-PARTY-NOTICES.md", "THIRD-PARTY-NOTICES.md")
-    cheat = ROOT / "joanna.cheat.html"
-    if not cheat.is_file():
-        cheat = ROOT / f"{fid}.cheat.html"
+    cheat = ROOT / f"{fid}.cheat.html"
     add(cheat, f"{fid}.cheat.html")
 
     for path in sorted(ROOT.rglob("*")):

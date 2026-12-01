@@ -1,12 +1,12 @@
-# Joanna
+# Little Piano
 
-**Joanna** is a non-sampled piano for VIBE FM. It models the mechanisms around the strings rather than playing back recordings: each key strikes three slightly detuned physical strings, and the result rings through duplex, sympathetic, soundboard and cabinet resonators, pedal/key mechanics, virtual microphones, tape, ambience and a gentle bus compressor.
+**Little Piano** is a non-sampled piano for VIBE FM. It models the mechanisms around the strings rather than playing back recordings: each key strikes three slightly detuned physical strings, and the result rings through duplex, sympathetic, soundboard and cabinet resonators, pedal/key mechanics, virtual microphones, tape, ambience and a gentle bus compressor.
 
 The same firmware runs in the VIBE FM VST (VST3/AU/CLAP), the browser emulator and on VIBE FM hardware. There are no sample ROMs and no IRs — every sample is generated in DSP.
 
 ## Sound engine
 
-Audio flow (`firmware/joanna/joanna_engine.c`):
+Audio flow (`firmware/little-piano/little_piano_engine.c`):
 
 1. **Hammer** — nonlinear felt strike; `Hammer Hardness` changes the noise burst, attack speed and brightness. Soft is warm/round/dark; hard is bright/aggressive/metallic.
 2. **Strings** — three Karplus-Strong-style strings per note, detuned about −1 / 0 / +1 cents, with per-note random drift of ±0.5 cents, decay, felt damping and a light StifKarp-style allpass stiffness for stretched partials and sparkle.
@@ -60,7 +60,7 @@ macOS/Linux:
 sh scripts/build.sh
 ```
 
-This runs the vendored SDK build and produces `sdk/build/joanna.wasm`, `sdk/build/joanna.json`, `sdk/build/joanna.png`, the Editor page and `sdk/build/joanna.zip`. Licences and the cheat sheet are added by `scripts/package.py`. The firmware id comes from the folder name `firmware/joanna`.
+This runs the vendored SDK build and produces `sdk/build/little-piano.wasm`, `sdk/build/little-piano.json`, `sdk/build/little-piano.png`, the Editor page and `sdk/build/little-piano.zip`. Licences and the cheat sheet are added by `scripts/package.py`. The firmware id comes from the folder name `firmware/little-piano`.
 
 Regenerate the generated files when editing presets or art:
 
@@ -72,21 +72,21 @@ python tools/make_art.py
 ## Testing
 
 ```sh
-node sdk/tools/vibe-check.mjs sdk/build/joanna.wasm --manifest firmware/joanna/firmware.json
-node sdk/tools/wasmtest.mjs sdk/build/joanna.wasm firmware/joanna/wasmtest.json out/
+node sdk/tools/vibe-check.mjs sdk/build/little-piano.wasm --manifest firmware/little-piano/firmware.json
+node sdk/tools/wasmtest.mjs sdk/build/little-piano.wasm firmware/little-piano/wasmtest.json out/
 ```
 
 `wasmtest.json` exercises sustain, several scenes, mic positions, felt/tape bodies, HOME and the demo and writes `audio.wav` plus screenshots into `out/`.
 
 ## Files
 
-- `firmware/joanna/main.c` — parameters, pages, FOCUS, state, demo, arpeggiator, MIDI/pedal routing and editor bytes.
-- `firmware/joanna/joanna_engine.c/.h` — allocation-free DSP engine and public control struct.
-- `firmware/joanna/joanna_presets.h` — generated 16-scene table (from `tools/make_presets.py`).
-- `firmware/joanna/editor/index.html` — optional custom Editor page.
-- `firmware/joanna/firmware.json`, `icon.png`, `wasmtest.json` — manifest, tile and render script.
+- `firmware/little-piano/main.c` — parameters, pages, FOCUS, state, demo, arpeggiator, MIDI/pedal routing and editor bytes.
+- `firmware/little-piano/little_piano_engine.c/.h` — allocation-free DSP engine and public control struct.
+- `firmware/little-piano/little_piano_presets.h` — generated 16-scene table (from `tools/make_presets.py`).
+- `firmware/little-piano/editor/index.html` — optional custom Editor page.
+- `firmware/little-piano/firmware.json`, `icon.png`, `wasmtest.json` — manifest, tile and render script.
 - `sdk/` — vendored VIBE FM SDK, Apache-2.0; see `THIRD-PARTY-NOTICES.md`.
 
 ## License
 
-Joanna firmware: Apache-2.0 (see `LICENSE`). Vendored VIBE FM SDK: Apache-2.0, Copyright 2026 Sven Trogus (zvenson); see `sdk/LICENSE` and `sdk/NOTICE`. Built with the VIBE FM SDK.
+Little Piano firmware: Apache-2.0 (see `LICENSE`). Vendored VIBE FM SDK: Apache-2.0, Copyright 2026 Sven Trogus (zvenson); see `sdk/LICENSE` and `sdk/NOTICE`. Built with the VIBE FM SDK.

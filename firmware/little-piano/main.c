@@ -1,4 +1,4 @@
-/* Joanna -- a non-sampled piano recording system for VIBE FM.
+/* Little Piano -- a non-sampled piano recording system for VIBE FM.
  *
  * Every note is three slightly detuned physical strings, struck by a nonlinear
  * hammer and surrounded by duplex, sympathetic, soundboard and cabinet modes.
@@ -11,14 +11,14 @@
 #include "vibe.h"
 #include "vibe_dsp.h"
 #include "vibe_gfx.h"
-#include "joanna_engine.h"
-#include "joanna_presets.h"
+#include "little_piano_engine.h"
+#include "little_piano_presets.h"
 
 VIBE_PARALLEL_AUDIO
 
 /* ---- parameters: ids are permanent, names may change ----------------------- */
 /* The engine block P_CHARACTER .. P_FELT is contiguous and in exactly the same
- * order as joanna_ctrl and the generated JO_PRESETS arrays. Do not reorder it. */
+ * order as little_piano_ctrl and the generated JO_PRESETS arrays. Do not reorder it. */
 enum {
   P_PROGRAM = 0, P_OCTAVE, P_TRANSPOSE,
   P_ARP_ON, P_ARP_RATE, P_ARP_OCTAVE, P_DEMO_LOOP,
@@ -238,7 +238,7 @@ static void set_param(int id, float v)
   vibe_param_set(id, v);
 
   if (id == P_SUSTAIN) aset(&sustain_manual, v >= 0.5f ? 1 : 0);
-  if (id == P_DIAG) joanna_set_diag((int)(v + 0.5f));
+  if (id == P_DIAG) little_piano_set_diag((int)(v + 0.5f));
   if (!applying && id == P_PROGRAM) apply_program((int)(v + 0.5f));
   else if (!applying && (id == P_OCTAVE || id == P_TRANSPOSE) && old != scaled(v)) post_all_off();
   if (id == P_PROGRAM) status_pending = 1;
@@ -257,14 +257,14 @@ static void store_state(void)
   int32_t buf[P_COUNT];
   int i;
   for (i = 0; i < P_COUNT; i++) buf[i] = (int32_t)aget(&g_params[i]);
-  vibe_store_write("joanna-state", buf, (int)sizeof buf);
+  vibe_store_write("little-piano-state", buf, (int)sizeof buf);
   status_pending = 1;
 }
 
 static void load_state(void)
 {
   int32_t buf[P_COUNT];
-  int n = vibe_store_read("joanna-state", buf, (int)sizeof buf);
+  int n = vibe_store_read("little-piano-state", buf, (int)sizeof buf);
   int count = n / (int)sizeof(int32_t);
   int i;
   if (n <= 0 || count > P_COUNT) return;
@@ -285,7 +285,7 @@ static void load_state(void)
     aset(&g_params[i], scaled(v));
     vibe_param_set(i, v);
     if (i == P_SUSTAIN) aset(&sustain_manual, v >= 0.5f ? 1 : 0);
-    if (i == P_DIAG) joanna_set_diag((int)(v + 0.5f));
+    if (i == P_DIAG) little_piano_set_diag((int)(v + 0.5f));
   }
   applying = 0;
   {
@@ -336,7 +336,7 @@ static void stop_demo(void)
 
 /* ---- audio control snapshots ---------------------------------------------- */
 static float AUDIO_SR = 48000.0f;
-static joanna_ctrl JC;
+static little_piano_ctrl JC;
 
 static void fill_controls(void)
 {
@@ -370,8 +370,8 @@ static void fill_controls(void)
 
   /* Publish before the note queue is drained: note_on() uses the engine's
    * current controls, not the values held in the control flow. */
-  joanna_set_ctrl(&JC);
-  joanna_set_sustain(aget(&sustain_manual) || aget(&sustain_midi) ||
+  little_piano_set_ctrl(&JC);
+  little_piano_set_sustain(aget(&sustain_manual) || aget(&sustain_midi) ||
                      aget(&sustain_pedal) || aget(&sustain_demo));
 }
 
@@ -390,17 +390,17 @@ static void engine_note_off(int note);
 static void engine_note_on(int note, int vel)
 {
   if (vel <= 0) { engine_note_off(note); return; }
-  joanna_note_on(shifted_note(note), vel);
+  little_piano_note_on(shifted_note(note), vel);
 }
 
 static void engine_note_off(int note)
 {
-  joanna_note_off(shifted_note(note));
+  little_piano_note_off(shifted_note(note));
 }
 
 static void engine_all_off(void)
 {
-  joanna_all_off();
+  little_piano_all_off();
 }
 
 /* ---- arpeggiator and demo state, audio flow only -------------------------- */
@@ -527,8 +527,8 @@ void vibe_on_init(float sample_rate)
   aset(&sustain_pedal, 0);
   aset(&sustain_demo, 0);
 
-  joanna_init(AUDIO_SR);
-  joanna_set_diag((int)(q1000(aget(&g_params[P_DIAG])) + 0.5f));
+  little_piano_init(AUDIO_SR);
+  little_piano_set_diag((int)(q1000(aget(&g_params[P_DIAG])) + 0.5f));
   vibe_params(PARAMS, P_COUNT);
   vibe_param_groups(GROUPS);
   vibe_editor_cards(CARDS, CARD_COUNT);
@@ -642,7 +642,7 @@ static void handle_editor(const uint8_t *bytes, int n)
       if (n >= 3) post_note(bytes[2] ? Q_NOTE_ON : Q_NOTE_OFF, bytes[1], bytes[2]);
       break;
     case 0x60:                       /* diagnostic layer mask (editor only) */
-      if (n >= 2) joanna_set_diag(bytes[1]);
+      if (n >= 2) little_piano_set_diag(bytes[1]);
       break;
     default: break;
   }
@@ -726,7 +726,7 @@ void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
   drain_queue();
   run_arp(n);
   run_demo(n);
-  joanna_render(out_l, out_r, n, &JC);
+  little_piano_render(out_l, out_r, n, &JC);
 
   master = q1000(aget(&g_params[P_MASTER]));
   for (i = 0; i < n; i++) {
@@ -771,7 +771,7 @@ void vibe_on_draw(uint16_t *fb)
   if (status_pending) {
     int n = 0;
     status[0] = 0;
-    append_text(status, &n, "joanna|");
+    append_text(status, &n, "little-piano|");
     append_number(status, &n, (int)(q1000(aget(&g_params[P_PROGRAM])) + 0.5f));
     append_text(status, &n, "|");
     append_text(status, &n, preset_name ? preset_name : "");
@@ -784,17 +784,17 @@ void vibe_on_draw(uint16_t *fb)
     vf_begin();
     vf_enable(0);
     vf_end(ACC);
-    vg_controls("joanna -- CONTROLS", HELP, HELP_PAIRS);
+    vg_controls("Little Piano -- CONTROLS", HELP, HELP_PAIRS);
     return;
   }
 
   vf_enable(1);
   vg_clear(BG);
   vg_rect(0, 0, 480, 9, ACC);
-  vg_text("joanna", 10, 15, VG_BOLD, CREAM, VG_LEFT);
+  vg_text("little-piano", 10, 15, VG_BOLD, CREAM, VG_LEFT);
   vg_text(PAGE_NAMES[ui_page], 468, 14, VG_BIG, ACC, VG_RIGHT);
 
-  voices = joanna_voices();
+  voices = little_piano_voices();
   playing = __atomic_load_n(&demo_playing, __ATOMIC_ACQUIRE);
   line[0] = 0;
   {
