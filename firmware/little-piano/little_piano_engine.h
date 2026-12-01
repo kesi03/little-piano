@@ -3,10 +3,10 @@
  * The engine is a fixed-memory, allocation-free audio-flow module.  Every note
  * is three slightly detuned Karplus-Strong strings struck by a nonlinear
  * hammer.  Each string carries a light StifKarp-style allpass stiffness, with
- * aliquot, duplex and sympathetic resonators around it.  A five-mode
- * soundboard, cabinet modes, pedal/key mechanics, virtual microphones, tape
- * colour and a small ambience network complete the instrument.  No samples,
- * no IRs, no host calls.
+ * aliquot, duplex and sympathetic resonators around it.  A fifty-mode
+ * soundboard with register-dependent bridge coupling, cabinet modes, pedal/key
+ * mechanics, virtual microphones, tape colour and a small ambience network
+ * complete the instrument.  No samples, no IRs, no host calls.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -16,6 +16,32 @@
 #include "vibe.h"
 
 #define JO_CTRL_COUNT 27
+#define JO_MODEL_COUNT 20
+
+/* Compact per-instrument DSP multipliers.  All 20 pianos share one engine;
+ * these values move the hammer, strings, bridge, board, duplex and radiation
+ * together.  A few models also carry their own 50-mode board fingerprint. */
+typedef struct {
+  const char *name;
+  float hammer_k;       /* felt stiffness / attack weight */
+  float hammer_exp;     /* velocity exponent */
+  float inharm;         /* B multiplier */
+  float detune;         /* unison spread in cents */
+  float bridge;         /* bridge coupling multiplier */
+  float bright;         /* board brightness tilt */
+  float q;              /* board Q multiplier */
+  float duplex;         /* duplex / aliquot amount */
+  float resonance;      /* sympathetic and pedal-body amount */
+  float hf;             /* radiation high-frequency weight */
+  float freq_scale;     /* board size, used when modes == 0 */
+  const float *modes;   /* optional 50-mode fingerprint */
+} little_piano_model;
+
+extern const little_piano_model JO_MODELS[JO_MODEL_COUNT];
+
+void little_piano_set_model(int model);
+int little_piano_model_index(void);
+const char *little_piano_model_name(int model);
 
 /* Diagnostic layer mask.  JO_DIAG_ALL is the normal, complete sound.
  * Clear a bit to hear how much that stage contributes, or clear them all

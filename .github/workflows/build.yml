@@ -26,23 +26,19 @@ jobs:
 
       - name: Build firmware
         shell: bash
-        run: sh tools/build.sh firmware/little-piano
+        run: sh scripts/build.sh
 
       - name: Validate firmware
         shell: bash
-        run: node tools/vibe-check.mjs build/little-piano.wasm --manifest firmware/little-piano/firmware.json --seconds 5
-
-      - name: Put licences and cheat sheet in the zip
-        shell: bash
-        run: python3 scripts/package.py
+        run: node sdk/tools/vibe-check.mjs sdk/build/little-piano.wasm --manifest firmware/little-piano/firmware.json --seconds 5
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: little-piano
           path: |
-            build/little-piano.zip
-            build/little-piano.wasm
+            sdk/build/little-piano.zip
+            sdk/build/little-piano.wasm
             LICENSE
             THIRD-PARTY-NOTICES.md
             little-piano.cheat.html

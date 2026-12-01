@@ -16,7 +16,7 @@
 #define JO_AP_MAX       640
 #define JO_SYM_MODES    18
 #define JO_ALIQUOT_MODES 4
-#define JO_BODY_MODES   7
+#define JO_BODY_MODES   50
 #define JO_MIN_NOTE     21
 #define JO_LOG2E        1.4426950408889634f
 #define JO_PI           3.141592653589793f
@@ -36,6 +36,7 @@ typedef struct {
   float hammer_env, hammer_dec, hammer_a, hammer_lp[4], attack_mix, bridge;
   float pan, drift, variation, damp, rel_s, bridge_norm;
   float hammer_bright, hammer_core, attack_len, attack_lp, attack_lp_a;
+  float zone_bass, zone_mid, zone_treble;
   int attack_damp_len;
 } jo_voice;
 
@@ -46,6 +47,7 @@ typedef struct {
   float soundboard, cabinet, pedal_res;
   float mech_level, key_noise, pedal_noise, damper_noise;
   float mic, ambience, tape, compression, width, inharmonicity, felt;
+  float hammer_k, hammer_exp, model_bridge, model_bright, model_hf;
   int body;
 } jo_eff;
 
@@ -78,16 +80,151 @@ static float AL_Y1[JO_ALIQUOT_MODES], AL_Y2[JO_ALIQUOT_MODES];
 static float AL_A1[JO_ALIQUOT_MODES], AL_A2[JO_ALIQUOT_MODES], AL_B0[JO_ALIQUOT_MODES];
 static const float AL_HZ[JO_ALIQUOT_MODES] = { 2400.0f, 3100.0f, 3900.0f, 5200.0f };
 
-/* Soundboard: 95, 180, 320, 640, 1250 Hz; cabinet: 48 and 240 Hz.
- * The modes are driven by transient energy, not by a continuous bus hum. */
+/* Soundboard: a dense, irregular modal bank from the research notes.  The
+ * lowest modes carry most of the energy but are deliberately not spaced
+ * harmonically; that irregularity is a large part of the wooden bloom. */
 static float BD_Y1[JO_BODY_MODES], BD_Y2[JO_BODY_MODES];
-static vd_svf BODY_MID, BODY_PRES;
-static vd_svf_c BODY_MID_C, BODY_PRES_C;
+static vd_svf BODY_MID, BODY_PRES, BODY_AIR;
+static vd_svf_c BODY_MID_C, BODY_PRES_C, BODY_AIR_C;
 static float BODY_LP, BODY_HP_A, BRIGHT_COEF, ATTACK_LP_HZ, DC_A;
 static float BD_A1[JO_BODY_MODES], BD_A2[JO_BODY_MODES], BD_B0[JO_BODY_MODES];
-static const float BD_HZ[JO_BODY_MODES] = {
-  95.0f, 180.0f, 320.0f, 640.0f, 1250.0f, 48.0f, 240.0f
+static float BD_FREQ[JO_BODY_MODES], BD_CB[JO_BODY_MODES];
+static float BD_CM[JO_BODY_MODES], BD_CT[JO_BODY_MODES];
+static float BD_PANL[JO_BODY_MODES], BD_PANR[JO_BODY_MODES];
+
+/* Most piano energy comes from the lower modes; the research curve is
+ * 1/sqrt(f), which is also close to measured bridge admittance. */
+static const float BD_BASE_HZ[JO_BODY_MODES] = {
+     55.0f,  73.0f,  92.0f, 110.0f, 128.0f,
+    146.0f, 167.0f, 190.0f, 215.0f, 245.0f,
+    278.0f, 315.0f, 355.0f, 400.0f, 450.0f,
+    505.0f, 565.0f, 630.0f, 700.0f, 775.0f,
+    855.0f, 940.0f,1030.0f,1130.0f,1240.0f,
+   1360.0f,1490.0f,1630.0f,1780.0f,1940.0f,
+   2110.0f,2290.0f,2480.0f,2680.0f,2890.0f,
+   3110.0f,3340.0f,3580.0f,3830.0f,4090.0f,
+   4360.0f,4640.0f,4930.0f,5230.0f,5540.0f,
+   5860.0f,6190.0f,6530.0f,6880.0f,7240.0f
 };
+
+static const float BD_STEINWAY_NY_HZ[JO_BODY_MODES] = {
+     58.0f,  76.0f,  96.0f, 116.0f, 136.0f,
+    156.0f, 178.0f, 202.0f, 228.0f, 258.0f,
+    292.0f, 330.0f, 373.0f, 420.0f, 472.0f,
+    530.0f, 593.0f, 662.0f, 736.0f, 816.0f,
+    902.0f, 995.0f,1095.0f,1203.0f,1320.0f,
+   1446.0f,1581.0f,1727.0f,1884.0f,2053.0f,
+   2235.0f,2431.0f,2642.0f,2868.0f,3111.0f,
+   3372.0f,3652.0f,3954.0f,4278.0f,4626.0f,
+   5000.0f,5400.0f,5832.0f,6298.0f,6802.0f,
+   7346.0f,7934.0f,8569.0f,9255.0f,9996.0f
+};
+
+static const float BD_BOSENDORFER_HZ[JO_BODY_MODES] = {
+     46.0f,  59.0f,  71.0f,  84.0f,  97.0f,
+    111.0f, 126.0f, 142.0f, 160.0f, 180.0f,
+    202.0f, 226.0f, 252.0f, 281.0f, 312.0f,
+    346.0f, 383.0f, 423.0f, 467.0f, 515.0f,
+    568.0f, 626.0f, 690.0f, 760.0f, 837.0f,
+    922.0f,1016.0f,1120.0f,1235.0f,1363.0f,
+   1504.0f,1661.0f,1834.0f,2026.0f,2238.0f,
+   2473.0f,2733.0f,3020.0f,3337.0f,3687.0f,
+   4074.0f,4501.0f,4974.0f,5497.0f,6078.0f,
+   6724.0f,7443.0f,8245.0f,9142.0f,10148.0f
+};
+
+static const float BD_YAMAHA_CFX_HZ[JO_BODY_MODES] = {
+     57.0f,  76.0f,  96.0f, 116.0f, 138.0f,
+    161.0f, 185.0f, 211.0f, 239.0f, 269.0f,
+    302.0f, 338.0f, 377.0f, 420.0f, 467.0f,
+    519.0f, 575.0f, 637.0f, 705.0f, 780.0f,
+    862.0f, 952.0f,1051.0f,1160.0f,1280.0f,
+   1412.0f,1558.0f,1719.0f,1898.0f,2095.0f,
+   2314.0f,2554.0f,2821.0f,3113.0f,3435.0f,
+   3791.0f,4185.0f,4620.0f,5102.0f,5634.0f,
+   6221.0f,6870.0f,7586.0f,8378.0f,9253.0f,
+  10044.0f,10896.0f,11784.0f,12712.0f,13684.0f
+};
+
+static const float BD_YAMAHA_C7_HZ[JO_BODY_MODES] = {
+     62.0f,  83.0f, 104.0f, 126.0f, 149.0f,
+    173.0f, 198.0f, 225.0f, 254.0f, 285.0f,
+    319.0f, 356.0f, 396.0f, 440.0f, 488.0f,
+    541.0f, 599.0f, 663.0f, 734.0f, 812.0f,
+    897.0f, 991.0f,1095.0f,1210.0f,1337.0f,
+   1477.0f,1632.0f,1804.0f,1994.0f,2205.0f,
+   2438.0f,2696.0f,2981.0f,3297.0f,3647.0f,
+   4034.0f,4463.0f,4937.0f,5461.0f,6041.0f,
+   6683.0f,7394.0f,8181.0f,9051.0f,10014.0f,
+  11077.0f,12253.0f,13552.0f,14991.0f,16583.0f
+};
+
+static const float BD_FAZIOLI_HZ[JO_BODY_MODES] = {
+     52.0f,  69.0f,  86.0f, 104.0f, 123.0f,
+    143.0f, 164.0f, 186.0f, 210.0f, 236.0f,
+    264.0f, 295.0f, 329.0f, 367.0f, 409.0f,
+    456.0f, 508.0f, 566.0f, 631.0f, 703.0f,
+    783.0f, 871.0f, 969.0f,1077.0f,1197.0f,
+   1329.0f,1475.0f,1638.0f,1818.0f,2018.0f,
+   2240.0f,2487.0f,2761.0f,3066.0f,3404.0f,
+   3779.0f,4194.0f,4655.0f,5165.0f,5730.0f,
+   6358.0f,7055.0f,7828.0f,8686.0f,9640.0f,
+  10699.0f,11876.0f,13180.0f,14627.0f,16233.0f
+};
+
+static const float BD_BLUETHNER_HZ[JO_BODY_MODES] = {
+     51.0f,  67.0f,  83.0f, 100.0f, 118.0f,
+    137.0f, 157.0f, 179.0f, 203.0f, 229.0f,
+    257.0f, 288.0f, 323.0f, 361.0f, 404.0f,
+    451.0f, 504.0f, 563.0f, 629.0f, 703.0f,
+    786.0f, 878.0f, 980.0f,1094.0f,1221.0f,
+   1363.0f,1521.0f,1697.0f,1893.0f,2111.0f,
+   2354.0f,2624.0f,2924.0f,3258.0f,3629.0f,
+   4041.0f,4499.0f,5008.0f,5574.0f,6206.0f,
+   6910.0f,7696.0f,8571.0f,9548.0f,10639.0f,
+  11852.0f,13204.0f,14712.0f,16392.0f,18263.0f
+};
+
+static const float BD_KAWAI_HZ[JO_BODY_MODES] = {
+     50.0f,  66.0f,  82.0f,  99.0f, 117.0f,
+    136.0f, 156.0f, 178.0f, 202.0f, 228.0f,
+    256.0f, 287.0f, 321.0f, 359.0f, 401.0f,
+    447.0f, 499.0f, 557.0f, 622.0f, 694.0f,
+    774.0f, 863.0f, 961.0f,1070.0f,1190.0f,
+   1324.0f,1472.0f,1636.0f,1818.0f,2021.0f,
+   2246.0f,2496.0f,2774.0f,3082.0f,3425.0f,
+   3805.0f,4228.0f,4698.0f,5220.0f,5801.0f,
+   6447.0f,7168.0f,7972.0f,8868.0f,9867.0f,
+  10973.0f,12205.0f,13573.0f,15094.0f,16787.0f
+};
+
+const little_piano_model JO_MODELS[JO_MODEL_COUNT] = {
+  /* name                       K    exp  inh  det  brg  brt   Q   dup  res   hf  scale  modes */
+  { "Steinway D Hamburg",      1.00f,1.00f,1.00f,0.35f,1.00f,1.00f,1.00f,0.80f,1.00f,1.00f,1.00f, BD_BASE_HZ },
+  { "Steinway D New York",     1.10f,1.05f,1.05f,0.40f,1.05f,1.12f,1.00f,0.85f,1.00f,1.10f,1.00f, BD_STEINWAY_NY_HZ },
+  { "Steinway B",              0.95f,1.00f,0.95f,0.30f,1.00f,0.95f,1.05f,0.75f,1.05f,0.95f,1.05f, 0 },
+  { "Steinway O",              0.90f,0.95f,0.90f,0.25f,0.95f,0.90f,1.10f,0.65f,1.05f,0.90f,1.12f, 0 },
+  { "Bosendorfer 290",         0.85f,0.90f,0.85f,0.20f,1.15f,0.80f,1.20f,0.60f,1.30f,0.80f,1.00f, BD_BOSENDORFER_HZ },
+  { "Bosendorfer 225",         0.88f,0.92f,0.88f,0.22f,1.10f,0.82f,1.15f,0.65f,1.20f,0.82f,1.03f, 0 },
+  { "Yamaha CFX",              1.20f,1.10f,1.15f,0.45f,1.10f,1.25f,0.95f,1.00f,0.95f,1.25f,1.00f, BD_YAMAHA_CFX_HZ },
+  { "Yamaha C7",               1.30f,1.15f,1.20f,0.50f,1.15f,1.35f,0.90f,1.05f,0.90f,1.35f,1.00f, BD_YAMAHA_C7_HZ },
+  { "Yamaha S6X",              1.15f,1.05f,1.05f,0.40f,1.05f,1.15f,1.00f,0.90f,1.00f,1.15f,1.04f, 0 },
+  { "Yamaha U3",               1.20f,1.10f,1.10f,0.50f,0.90f,1.20f,0.85f,0.25f,0.80f,1.25f,1.18f, 0 },
+  { "Fazioli F308",            1.15f,1.10f,1.10f,0.30f,1.05f,1.10f,1.15f,1.20f,1.15f,1.15f,1.00f, BD_FAZIOLI_HZ },
+  { "Fazioli F278",            1.10f,1.05f,1.05f,0.28f,1.05f,1.08f,1.10f,1.10f,1.10f,1.10f,1.02f, 0 },
+  { "Bechstein D282",          1.00f,1.00f,1.02f,0.22f,1.00f,1.15f,1.10f,0.95f,1.00f,1.10f,1.01f, 0 },
+  { "Bechstein C234",          0.95f,0.98f,0.95f,0.20f,0.98f,1.05f,1.10f,0.90f,1.00f,1.00f,1.07f, 0 },
+  { "Bluethner Model 1",       0.90f,0.95f,0.92f,0.25f,0.95f,0.95f,1.20f,1.40f,1.10f,0.95f,1.00f, BD_BLUETHNER_HZ },
+  { "Mason Hamlin CC",         1.00f,1.00f,1.00f,0.35f,1.10f,0.90f,1.25f,0.80f,1.20f,0.90f,1.03f, 0 },
+  { "Kawai SK-EX",             0.98f,0.98f,0.98f,0.30f,1.00f,0.92f,1.15f,0.90f,1.10f,0.95f,1.00f, BD_KAWAI_HZ },
+  { "Baldwin SD10",            1.05f,1.00f,1.00f,0.35f,1.05f,1.00f,1.15f,0.85f,1.10f,1.00f,1.02f, 0 },
+  { "Petrof P284",             0.85f,0.90f,0.88f,0.25f,0.95f,0.85f,1.20f,0.70f,1.15f,0.85f,1.02f, 0 },
+  { "Grotrian Concert Royal",  0.95f,0.98f,0.95f,0.30f,1.00f,0.95f,1.18f,0.95f,1.10f,0.95f,1.02f, 0 }
+};
+
+/* Model selection is published by the control flow and consumed by audio. */
+static volatile int MODEL_SEL;
+static int MODEL_APPLIED;
 
 /* Virtual microphones. */
 static vd_svf MIC[2];
@@ -159,12 +296,23 @@ static void resonator(float *y1, float *y2, float a1, float a2, float b0, float 
   *y1 = y;
 }
 
+/* Base soundboard Q curve from the research: 40 in the bass, 60 through the
+ * low mids, 80 in the presence range, then 50 again in the air. */
+static float body_q(float f)
+{
+  if (f < 200.0f) return 40.0f;
+  if (f < 800.0f) return 40.0f + 20.0f * (f - 200.0f) * (1.0f / 600.0f);
+  if (f < 2500.0f) return 60.0f + 20.0f * (f - 800.0f) * (1.0f / 1700.0f);
+  if (f < 6000.0f) return 80.0f - 30.0f * (f - 2500.0f) * (1.0f / 3500.0f);
+  return 50.0f;
+}
+
 static void mode_coef(float *a1, float *a2, float *b0, float hz, float q, float gain)
 {
   float r = 1.0f - 3.14159265f * hz / (q * SR);
-  /* Low soundboard modes need a longer ring than the old 0.9995 ceiling.
-   * High modes never reach it, so this only affects the wooden body. */
-  if (r > 0.9999f) r = 0.9999f;
+  /* Low soundboard modes need a long ring.  The old 0.9999 ceiling clipped
+   * every bass mode to Q ~ 40 at 44.1/48 kHz; this leaves real headroom. */
+  if (r > 0.99998f) r = 0.99998f;
   if (r < 0.90f) r = 0.90f;
   *a1 = 2.0f * r * vd_sin(hz / SR + 0.25f);
   *a2 = -r * r;
@@ -313,6 +461,25 @@ static void compute_eff(void)
   E.felt = clamp01(CTRL.felt);
   E.body = body;
 
+  /* Piano-model multipliers act on the base voice before the body variants,
+   * so a scene can still take a Steinway or a Yamaha toward upright/felt. */
+  {
+    const little_piano_model *M = &JO_MODELS[MODEL_APPLIED];
+    E.hammer_k = M->hammer_k;
+    E.hammer_exp = M->hammer_exp;
+    E.model_bridge = M->bridge;
+    E.model_bright = M->bright;
+    E.model_hf = M->hf;
+    E.hardness = clamp01(E.hardness * (0.60f + 0.40f * M->hammer_k));
+    E.hammer_noise = clamp01(E.hammer_noise * (0.80f + 0.20f * M->hammer_k));
+    E.brightness = clamp01(E.brightness * (0.78f + 0.22f * M->bright));
+    E.detune = vd_clamp(E.detune * (M->detune * (1.0f / 0.35f)), 0.0f, 4.0f);
+    E.inharmonicity = clamp01(E.inharmonicity * (0.55f + 0.45f * M->inharm));
+    E.duplex = clamp01(E.duplex + 0.45f * (M->duplex - 1.0f));
+    E.sympathetic = clamp01(E.sympathetic + 0.35f * (M->resonance - 1.0f));
+    E.pedal_res = clamp01(E.pedal_res + 0.20f * (M->resonance - 1.0f));
+  }
+
   if (body == 1) {              /* upright */
     E.brightness = clamp01(E.brightness - 0.09f);
     E.soundboard = clamp01(E.soundboard + 0.08f);
@@ -351,7 +518,7 @@ static void compute_eff(void)
 static void compute_block_coeffs(void)
 {
   static const float LOWS[5] = { 4200.0f, 3800.0f, 3600.0f, 3200.0f, 3800.0f };
-  static const float HIGHS[5] = { 110.0f, 130.0f, 140.0f, 90.0f, 140.0f };
+  static const float HIGHS[5] = { 32.0f, 40.0f, 48.0f, 28.0f, 48.0f };
   static const float PRES[5] = { 0.08f, 0.18f, 0.14f, 0.05f, 0.14f };
   static const float DRIVE[5] = { 0.02f, 0.04f, 0.09f, 0.22f, 0.04f };
   static const float ROOM[5] = { 0.01f, 0.06f, 0.09f, 0.02f, 0.42f };
@@ -379,20 +546,27 @@ static void compute_block_coeffs(void)
   if (MIC_LOW > 20000.0f) MIC_LOW = 20000.0f;
   if (high < 20.0f) high = 20.0f;
   HP_A = 1.0f - vd_coef(1.0f / (JO_TWOPI * high), SR);
-  /* Keep the 95 Hz soundboard mode but remove sub-bass/DC hum. */
-  BODY_HP_A = 1.0f - vd_coef(1.0f / (JO_TWOPI * 70.0f), SR);
+  /* Split the string bus at a low corner so the board still sees the
+   * fundamental; the old 70 Hz split removed exactly the energy the low modes
+   * need. */
+  BODY_HP_A = 1.0f - vd_coef(1.0f / (JO_TWOPI * 32.0f), SR);
   BRIGHT_COEF = 1.0f - vd_coef(0.045f, SR);
   /* Sub-audio DC stopper; with b <= 1 the loop gain stays <= 1 everywhere. */
   DC_A = 1.0f - vd_coef(1.0f / (JO_TWOPI * 0.5f), SR);
   /* Felt absorbs the first high-frequency edge while the string settles. */
-  ATTACK_LP_HZ = 900.0f + 200.0f * E.soundboard - 120.0f * E.felt;
-  if (ATTACK_LP_HZ < 750.0f) ATTACK_LP_HZ = 750.0f;
-  if (ATTACK_LP_HZ > 1250.0f) ATTACK_LP_HZ = 1250.0f;
+  ATTACK_LP_HZ = 2000.0f + 300.0f * E.soundboard - 300.0f * E.felt;
+  if (ATTACK_LP_HZ < 1500.0f) ATTACK_LP_HZ = 1500.0f;
+  if (ATTACK_LP_HZ > 3200.0f) ATTACK_LP_HZ = 3200.0f;
   vd_svf_set(&MIC_C[0], MIC_LOW, 0.707f, SR);
   vd_svf_set(&MIC_C[1], MIC_LOW, 0.707f, SR);
   /* Broad soundboard presence: the wooden midrange, not a 1 kHz peak. */
   vd_svf_set(&BODY_MID_C, 430.0f, 0.70f, SR);
   vd_svf_set(&BODY_PRES_C, 2200.0f, 0.75f, SR);
+  /* Broad cabinet-air resonance: the sparse modal bank cannot fill every
+   * third-octave by itself, and a real board/cabinet has a broad low body
+   * mode under the individual plate modes.  It sits below the lowest note
+   * (C3 / 131 Hz) so it adds weight without boosting the fundamental. */
+  vd_svf_set(&BODY_AIR_C, 74.0f, 0.62f, SR);
 
   DUP_LEN = (int)(SR * E.duplex_ms * 0.001f);
   if (DUP_LEN < 64) DUP_LEN = 64;
@@ -409,30 +583,58 @@ static void compute_block_coeffs(void)
     SY_PAN[i] = ((i % 6) - 2.5f) * 0.12f;
   }
 
-  /* Keep the plate bandwidth wide; the wooden bloom comes from the per-note
-   * low-mode excitation below, not from narrowing the resonances. */
+  /* 50-mode soundboard.  Frequencies, 1/sqrt(f) energy and the 40/60/80/50 Q
+   * curve come from the research; models can swap in their own fingerprint or
+   * scale the same bank.  Coupling is reserved per register so the bass bridge
+   * drives the low modes and the treble bridge drives the high ones. */
   {
-    static const float BD_Q[JO_BODY_MODES] = { 6.0f, 6.0f, 6.0f, 6.0f, 6.0f, 9.0f, 9.0f };
+    const little_piano_model *M = &JO_MODELS[MODEL_APPLIED];
+    float body_scale = 1.0f;
+    if (E.body == 1) body_scale = 1.06f;        /* upright box */
+    else if (E.body == 2) body_scale = 1.12f;   /* tack */
+    else if (E.body == 3) body_scale = 0.97f;   /* saloon */
+    else if (E.body == 5) body_scale = 0.94f;   /* felt */
     for (m = 0; m < JO_BODY_MODES; m++) {
-      float gains[JO_BODY_MODES];
-      float q = BD_Q[m] + 5.0f * E.cabinet;
-      gains[0] = 0.90f + 0.40f * E.pedal_res;
-      gains[1] = 0.75f;
-      gains[2] = 0.85f + 0.25f * E.brightness;
-      gains[3] = 0.38f + 0.20f * E.brightness;
-      gains[4] = 0.22f + 0.16f * E.brightness;
-      gains[5] = 0.45f * E.cabinet;
-      gains[6] = 0.02f * E.cabinet;
-      if (E.body == 1) gains[1] *= 1.25f;     /* upright box */
-      if (E.body == 2 || E.body == 3) gains[3] *= 1.35f;
-      mode_coef(&BD_A1[m], &BD_A2[m], &BD_B0[m], BD_HZ[m], q, gains[m]);
+      float hz = M->modes ? M->modes[m] : BD_BASE_HZ[m] * M->freq_scale;
+      float q, gain, tilt, mn;
+      hz *= body_scale;
+      if (hz > 0.44f * SR) hz = 0.44f * SR;
+      if (hz < 30.0f) hz = 30.0f;
+      BD_FREQ[m] = hz;
+
+      q = body_q(hz) * M->q;
+      q *= 1.0f + 0.20f * E.cabinet;
+      q = vd_clamp(q, 18.0f, 160.0f);
+
+      /* Bridge admittance falls with frequency, but brightness and model
+       * radiation tilt the presence range rather than the whole bank. */
+      gain = 1.0f / vd_sqrt(hz);
+      tilt = clamp01((hz - 240.0f) * (1.0f / 5200.0f));
+      gain *= 1.0f + (0.50f * E.brightness + 0.35f * (M->bright - 1.0f)) * tilt;
+      gain *= 1.0f - 0.40f * E.felt * tilt;
+      if (hz < 150.0f) gain *= 0.78f + 0.45f * E.pedal_res;
+      if (hz < 120.0f) gain *= 0.72f + 0.60f * E.cabinet;
+      mode_coef(&BD_A1[m], &BD_A2[m], &BD_B0[m], hz, q, gain);
+
+      /* Register coupling.  A mode's centre note follows its frequency, so a
+       * 55 Hz board mode belongs to the bass bridge and a 5 kHz one to the
+       * treble.  Three smooth Gaussians avoid a hard crossover. */
+      mn = 69.0f + 12.0f * vd_log2(hz * (1.0f / 440.0f));
+      BD_CB[m] = 1.0f / (1.0f + (mn - 38.0f) * (mn - 38.0f) * (1.0f / 196.0f));
+      BD_CM[m] = 1.0f / (1.0f + (mn - 63.0f) * (mn - 63.0f) * (1.0f / 240.0f));
+      BD_CT[m] = 1.0f / (1.0f + (mn - 90.0f) * (mn - 90.0f) * (1.0f / 256.0f));
+      {
+        float pan = ((float)(m % 7) - 3.0f) * 0.095f;
+        BD_PANL[m] = 0.70f - pan;
+        BD_PANR[m] = 0.70f + pan;
+      }
     }
   }
 
   /* Aliquot modes ring briefly on attacks and with the duplex colour. */
   for (m = 0; m < JO_ALIQUOT_MODES; m++)
     mode_coef(&AL_A1[m], &AL_A2[m], &AL_B0[m], AL_HZ[m],
-              10.0f + 8.0f * E.duplex, 0.18f + 0.35f * E.duplex);
+              10.0f + 8.0f * E.duplex, 0.12f + 0.24f * E.duplex);
 
   RV_FB = 0.48f + 0.16f * clamp01(E.ambience + MIC_ROOM);
   RV_MIX = 0.06f + 0.30f * clamp01(E.ambience + MIC_ROOM);
@@ -620,6 +822,9 @@ void little_piano_reset(void)
   BODY_PRES.ic1 = 0.0f; BODY_PRES.ic2 = 0.0f;
   BODY_PRES_C.k = 0.0f; BODY_PRES_C.a1 = 0.0f;
   BODY_PRES_C.a2 = 0.0f; BODY_PRES_C.a3 = 0.0f;
+  BODY_AIR.ic1 = 0.0f; BODY_AIR.ic2 = 0.0f;
+  BODY_AIR_C.k = 0.0f; BODY_AIR_C.a1 = 0.0f;
+  BODY_AIR_C.a2 = 0.0f; BODY_AIR_C.a3 = 0.0f;
   for (i = 0; i < 5; i++) MECH_ENV[i] = 0.0f;
   for (i = 0; i < 2; i++) {
     MIC[i].ic1 = 0.0f; MIC[i].ic2 = 0.0f;
@@ -641,9 +846,48 @@ void little_piano_reset(void)
 
 void little_piano_set_ctrl(const little_piano_ctrl *c)
 {
+  int sel;
   if (!c) return;
+  sel = __atomic_load_n(&MODEL_SEL, __ATOMIC_ACQUIRE);
+  if (sel < 0) sel = 0;
+  if (sel >= JO_MODEL_COUNT) sel = JO_MODEL_COUNT - 1;
+  if (sel != MODEL_APPLIED) {
+    int i, s;
+    MODEL_APPLIED = sel;
+    /* Swapping a board fingerprint under ringing strings would step the
+     * timbre; let the current notes fall away over 55 ms instead. */
+    for (i = 0; i < JO_VOICES; i++) {
+      if (!V[i].active || V[i].released) continue;
+      V[i].released = 1;
+      V[i].rel_s = 0.055f;
+      for (s = 0; s < V[i].nstr; s++)
+        V[i].rel_dec[s] = vd_exp2(-JO_LOG2E * ((float)V[i].len[s] / SR) / 0.055f);
+    }
+  }
   CTRL = *c;
   compute_eff();
+}
+
+void little_piano_set_model(int model)
+{
+  if (model < 0) model = 0;
+  if (model >= JO_MODEL_COUNT) model = JO_MODEL_COUNT - 1;
+  __atomic_store_n(&MODEL_SEL, model, __ATOMIC_RELEASE);
+}
+
+int little_piano_model_index(void)
+{
+  int m = __atomic_load_n(&MODEL_SEL, __ATOMIC_ACQUIRE);
+  if (m < 0) m = 0;
+  if (m >= JO_MODEL_COUNT) m = JO_MODEL_COUNT - 1;
+  return m;
+}
+
+const char *little_piano_model_name(int model)
+{
+  if (model < 0) model = 0;
+  if (model >= JO_MODEL_COUNT) model = JO_MODEL_COUNT - 1;
+  return JO_MODELS[model].name;
 }
 
 void little_piano_set_diag(int mask)
@@ -658,7 +902,7 @@ void little_piano_set_sustain(int on)
   if (on && !SUSTAIN) {
     MECH_ENV[JO_MECH_PEDAL_DOWN] = 0.05f * E.mech_level * E.pedal_noise * 0.9f;
     MECH_ENV[JO_MECH_DAMPER_LIFT] = 0.05f * E.mech_level * E.damper_noise * 0.6f;
-    for (i = 0; i < JO_BODY_MODES; i++) BD_Y1[i] += 0.008f * E.pedal_res;
+    for (i = 0; i < JO_BODY_MODES; i++) BD_Y1[i] += 0.0015f * E.pedal_res * BD_CB[i];
   } else if (!on && SUSTAIN) {
     MECH_ENV[JO_MECH_PEDAL_UP] = 0.05f * E.mech_level * E.pedal_noise * 0.7f;
     for (i = 0; i < JO_VOICES; i++)
@@ -711,12 +955,20 @@ void little_piano_note_on(int note, int vel)
   V[v].pan = vd_clamp((float)(note - 60) / 34.0f, -1.0f, 1.0f);
   V[v].drift = (((float)(vd_rand() & 1023u)) * (2.0f / 1023.0f) - 1.0f) * 0.5f * E.drift;
   V[v].variation = ((float)(vd_rand() & 1023u)) * (2.0f / 1023.0f) - 1.0f;
+  {
+    /* Which part of the bridge this note energises.  Crossfades stop register
+     * changes from sounding like a switch. */
+    float zn = (float)(note - JO_MIN_NOTE) * (1.0f / 87.0f);
+    V[v].zone_bass = 1.0f - smoothstep(0.16f, 0.42f, zn);
+    V[v].zone_treble = smoothstep(0.54f, 0.84f, zn);
+    V[v].zone_mid = clamp01(1.0f - V[v].zone_bass - V[v].zone_treble);
+  }
 
   /* Compressible felt.  A soft blow only deforms the outer felt; a hard blow
    * pushes through it into the denser core.  The exponent gives pp a round,
    * dark attack while ff becomes bright and more percussive.  Smooth crossfades
    * keep the transition continuous, and felt piano scenes delay core contact. */
-  press = vd_pow(vel0, 2.2f) * (0.70f + 0.60f * E.hardness)
+  press = vd_pow(vel0, 2.2f * E.hammer_exp) * (0.70f + 0.60f * E.hardness)
           * (1.0f - 0.40f * E.felt);
   soft = 1.0f - smoothstep(0.12f, 0.45f, press);
   core = smoothstep(0.55f, 1.05f, press);
@@ -727,8 +979,8 @@ void little_piano_note_on(int note, int vel)
   V[v].hammer_bright = zone_bright;
   V[v].hammer_core = core;
 
-  /* A narrow contact pulse carries less area; make up level at the string. */
-  amp = (0.062f + 0.030f * E.felt) * vd_pow(vel0, 1.25f);
+  /* A narrower contact pulse carries less area; make up level at the string. */
+  amp = (0.072f + 0.032f * E.felt) * vd_pow(vel0, 1.25f);
   /* Bass hammers sit near 1/8 of the string, treble hammers closer to 1/14.
    * Moving the strike point is what suppresses the right upper partials; a
    * narrow pulse alone would excite all of them. */
@@ -764,13 +1016,13 @@ void little_piano_note_on(int note, int vel)
   /* Damping is how the hammer leaves the string: the felt keeps a hand on the
    * upper partials for a few tens of milliseconds, then opens into the ringing
    * tone.  Even a hard blow gets a short, physical contact loss. */
-  V[v].attack_mix = clamp01(0.10f + 0.42f * soft + 0.12f * mid + 0.10f * E.felt);
-  V[v].attack_damp_len = (int)((0.018f + 0.045f * soft + 0.012f * mid
-                               + 0.020f * E.felt) * SR);
+  V[v].attack_mix = clamp01(0.04f + 0.16f * soft + 0.05f * mid + 0.08f * E.felt);
+  V[v].attack_damp_len = (int)((0.008f + 0.018f * soft + 0.006f * mid
+                               + 0.012f * E.felt) * SR);
   if (V[v].attack_damp_len < 1) V[v].attack_damp_len = 1;
   {
-    float damp_hz = vd_clamp(ATTACK_LP_HZ + 180.0f * soft - 80.0f * core,
-                             750.0f, 1300.0f);
+    float damp_hz = vd_clamp(ATTACK_LP_HZ + 300.0f * soft - 400.0f * core,
+                             1400.0f, 4000.0f);
     V[v].attack_lp_a = 1.0f - vd_coef(1.0f / (JO_TWOPI * damp_hz), SR);
   }
 
@@ -789,8 +1041,10 @@ void little_piano_note_on(int note, int vel)
   if (t60 < 0.20f) t60 = 0.20f;
   /* Bridge coupling: the in-phase unison component dies in a few seconds,
    * leaving the longer aftersound of the out-of-phase strings.  Keep it gentle
-   * enough that the fundamental still rings instead of being eaten per pass. */
-  V[v].bridge = vd_clamp(2.3f / (4.0f * vd_mtof(note)), 0.0002f, 0.0133f);
+   * enough that the fundamental still rings instead of being eaten per pass.
+   * Model multiplier moves the bridge toward the bass-heavy boards. */
+  V[v].bridge = vd_clamp(2.3f * E.model_bridge / (4.0f * vd_mtof(note)),
+                         0.0002f, 0.0150f);
   base_br = vd_clamp(0.46f + 0.07f * E.brightness + 0.06f * zone_bright
                      + 0.02f * eff_hard, 0.0f, 0.98f);
   steady_br = vd_clamp(0.12f + 0.07f * E.brightness
@@ -898,12 +1152,15 @@ void little_piano_note_on(int note, int vel)
     V[v].lvl[s] = 0.86f + 0.07f * (float)s + 0.04f * V[v].variation * sv;
     V[v].hit[s] = strike * (1.0f + 0.05f * sv + 0.02f * V[v].variation);
     {
-      /* Hammer/string contact lasts about 0.6-3.6 ms; hard blows are shorter.
-       * The pulse cannot exceed a quarter of the string's period. */
-      float tc = (0.0006f + 0.0030f * vd_exp2(-(float)(note - JO_MIN_NOTE) / 30.0f))
-                 * (1.3f - 0.6f * vel0);
+      /* Hammer/string contact is short, but not a click.  The old 0.6-3.6 ms
+       * raised cosine was a quarter of a period wide at C3 and nulled the
+       * upper partials; an 8% pulse over-brightened the treble.  This sits in
+       * between: enough h8-h12 to sound struck, still weighted to the low
+       * partials. */
+      float tc = (0.00040f + 0.00150f * vd_exp2(-(float)(note - JO_MIN_NOTE) / 30.0f))
+                 * (1.25f - 0.45f * vel0);
       float w = tc * SR;
-      if (w > 0.25f * (float)len) w = 0.25f * (float)len;
+      if (w > 0.18f * (float)len) w = 0.18f * (float)len;
       if (w < 2.0f) w = 2.0f;
       V[v].spread[s] = w;
     }
@@ -928,15 +1185,19 @@ void little_piano_note_on(int note, int vel)
   }
   /* The hammer also kicks the board through the pin block.  A short modal
    * impulse gives the attack a wooden body without changing the strings'
-   * damping, pitch or long decay. */
+   * damping, pitch or long decay.  Inject it only into the modes this note's
+   * bridge region actually drives. */
   {
-    float wood = 0.00016f * vd_pow(vel0, 1.35f)
+    float wood = 0.000035f * vd_pow(vel0, 1.35f)
                  * (0.55f + 0.45f * E.soundboard)
-                 * (0.70f + 0.30f * E.cabinet);
-    BD_Y1[0] += wood;
-    BD_Y1[1] += wood * 0.70f;
-    BD_Y1[2] += wood * 0.35f;
-    BD_Y1[5] += wood * 0.60f * E.cabinet;
+                 * (0.70f + 0.30f * E.cabinet)
+                 * (0.80f + 0.20f * E.model_bridge);
+    for (i = 0; i < JO_BODY_MODES; i++) {
+      float c = V[v].zone_bass * BD_CB[i] + V[v].zone_mid * BD_CM[i]
+                + V[v].zone_treble * BD_CT[i];
+      float w = vd_sqrt(55.0f / BD_FREQ[i]);
+      BD_Y1[i] += wood * c * w;
+    }
   }
   mechanic(JO_MECH_KEY_DOWN, E.key_noise * vel0 * 0.30f);
 }
@@ -999,16 +1260,16 @@ void little_piano_render(float *out_l, float *out_r, int n, const little_piano_c
 
   for (i = 0; i < n; i++) {
     float bus = 0.0f, raw_l = 0.0f, raw_r = 0.0f;
-    float sym_l = 0.0f, sym_r = 0.0f, body = 0.0f, body_low = 0.0f;
-    float body_low_mid = 0.0f, mid_body = 0.0f, pres_body = 0.0f;
+    float sym_l = 0.0f, sym_r = 0.0f;
+    float body_l = 0.0f, body_r = 0.0f, mid_body = 0.0f, pres_body = 0.0f;
     float hi_trans = 0.0f, aliquot = 0.0f, hammer_bus = 0.0f;
-    float bridge_force = 0.0f;
+    float bf_bass = 0.0f, bf_mid = 0.0f, bf_treble = 0.0f;
     float dup_l, dup_r, dry_l, dry_r, l, r;
     float click, mech;
     int j, h;
 
     for (v = 0; v < JO_VOICES; v++) {
-      float vs = 0.0f, y3[JO_STRINGS], avg = 0.0f;
+      float vs = 0.0f, vf = 0.0f, y3[JO_STRINGS], avg = 0.0f;
       int ns, nstr;
       if (!V[v].active) continue;
       V[v].age++;
@@ -1077,9 +1338,15 @@ void little_piano_render(float *out_l, float *out_r, int n, const little_piano_c
           vs += pickup * w;
           /* Force into the soundboard is closer to string slope than to
            * displacement; keep this separate from the microphone pickup. */
-          bridge_force += pickup * w;
+          vf += pickup * w;
         }
       }
+      /* Split the bridge force into the three register buses used by the
+       * soundboard coupling curves.  Doing this once per voice keeps the
+       * per-mode filter loop at fifty taps, not fifty times thirty-two. */
+      bf_bass += vf * V[v].zone_bass;
+      bf_mid += vf * V[v].zone_mid;
+      bf_treble += vf * V[v].zone_treble;
       for (ns = nstr; ns < JO_STRINGS; ns++) { /* keep old voices from being read after a register change */
         V[v].pos[ns] = 0;
       }
@@ -1158,38 +1425,34 @@ void little_piano_render(float *out_l, float *out_r, int n, const little_piano_c
       mech = 0.0f;
     }
 
-    /* Soundboard and cabinet modes. */
+    /* Soundboard and cabinet modes: fifty modal resonators driven by the
+     * register-split bridge force, so bass and treble notes excite different
+     * parts of the board instead of the same generic boom. */
     BODY_LP += BODY_HP_A * (bus - BODY_LP);
     hi_trans = bus - BODY_LP;
     if (diag & JO_DIAG_BODY) {
-      float excite;
-      /* The board is driven by bridge force, not by a plain signal sum.  The
-       * transient part is retained so the first few milliseconds still have
-       * the hammer edge; subtracting the bus low-pass prevents a sub-bass
-       * drone from the extra slope component. */
-      excite = hi_trans * 0.24f + (bridge_force - BODY_LP) * 0.12f
-             + sym_l * 0.05f + sym_r * 0.05f + mech * 0.35f;
+      float sb = 0.35f + 0.65f * E.soundboard;
+      float air_body;
       for (j = 0; j < JO_BODY_MODES; j++) {
-        float hit = hammer_bus * 4.0f;
-        /* Let the low board and cabinet take the impact as wood, rather than
-         * sending all of it into the upper, metallic modes. */
-        if (j == 0 || j == 5) hit *= 0.36f;
-        else if (j >= 2 && j <= 4) hit *= 0.50f;
-        else hit *= 0.55f;
-        resonator(&BD_Y1[j], &BD_Y2[j], BD_A1[j], BD_A2[j], BD_B0[j], excite + hit);
+        float ex = (bf_bass * BD_CB[j] + bf_mid * BD_CM[j] + bf_treble * BD_CT[j])
+                   * (0.65f + 0.35f * E.model_bridge) * sb;
+        /* The hammer contact still enters the board, rolled off in the top
+         * so the noise floor does not become a cymbal. */
+        ex += hammer_bus * (2.2f / (1.0f + BD_FREQ[j] * 0.0012f));
+        ex += (sym_l + sym_r) * 0.025f * BD_CM[j];
+        ex += mech * 0.22f * BD_CB[j];
+        resonator(&BD_Y1[j], &BD_Y2[j], BD_A1[j], BD_A2[j], BD_B0[j], ex);
+        body_l += BD_Y1[j] * BD_PANL[j];
+        body_r += BD_Y1[j] * BD_PANR[j];
       }
       mid_body = vd_svf_tick(&BODY_MID, &BODY_MID_C, bus).bp;
       pres_body = vd_svf_tick(&BODY_PRES, &BODY_PRES_C, bus).bp;
-      /* Low soundboard and cabinet modes radiate directly; keeping them out
-       * of the mic high-pass is what gives the strings their body. */
-      body_low = BD_Y1[5] * E.cabinet;
-      body_low_mid = ((BD_Y1[0] + BD_Y1[1]) * 0.6f + BD_Y1[2] * 2.0f)
-                     * E.soundboard;
-      body = 0.0f;
-      for (j = 0; j < 5; j++) body += BD_Y1[j];
-      body *= E.soundboard;
-      body += mid_body * 4.15f * E.soundboard;
-      body += pres_body * 1.30f * E.soundboard;
+      air_body = vd_svf_tick(&BODY_AIR, &BODY_AIR_C, bus).lp
+                 * 3.10f * E.soundboard;
+      body_l = body_l * sb + mid_body * 2.20f * E.soundboard
+               + pres_body * 0.70f * E.soundboard + air_body;
+      body_r = body_r * sb + mid_body * 2.20f * E.soundboard
+               + pres_body * 0.70f * E.soundboard + air_body;
     }
 
     /* Aliquot overtones live with the duplex layer: a short, bright ringing
@@ -1205,9 +1468,9 @@ void little_piano_render(float *out_l, float *out_r, int n, const little_piano_c
      * strings and mechanics are colours.  Keeping that balance means switching
      * diagnostic layers does not swing the level by more than a few dB. */
     dry_l = raw_l * 8.50f + sym_l * 0.16f + dup_l * 0.10f * E.duplex
-            + body * 4.60f + aliquot * 0.08f + click * 0.010f;
+            + body_l * 3.20f + aliquot * 0.035f + click * 0.010f;
     dry_r = raw_r * 8.50f + sym_r * 0.16f + dup_r * 0.10f * E.duplex
-            + body * 4.60f + aliquot * 0.08f + click * 0.010f;
+            + body_r * 3.20f + aliquot * 0.035f + click * 0.010f;
     dry_l += mech * 0.010f * E.pedal_res;
     dry_r += mech * 0.010f * E.pedal_res;
 
@@ -1246,9 +1509,10 @@ void little_piano_render(float *out_l, float *out_r, int n, const little_piano_c
       l = vd_tanh(l * k) * (1.0f / (1.0f + 0.55f * MIC_DRIVE));
       r = vd_tanh(r * k) * (1.0f / (1.0f + 0.55f * MIC_DRIVE));
     }
-    /* Direct soundboard/cabinet radiation, centred and below the mic HP. */
-    l += body_low * 28.00f + body_low_mid * 2.60f;
-    r += body_low * 28.00f + body_low_mid * 2.60f;
+    /* No post-mic low-frequency injection: the previous +28x cabinet and
+     * +2.6x board sum here inverted the string fundamental and produced the
+     * 40-50 Hz boom.  The board is now in the dry mix, before the mic, where
+     * its phase belongs. */
 
     /* Ambience: four fixed combs per side, mixed under the dry piano. */
     {
