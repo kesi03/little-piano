@@ -21,12 +21,12 @@ Audio flow (`firmware/little-piano/little_piano_engine.c`):
 
 ## Playing
 
-- 25 keys and MIDI notes play the piano; pads both audition a note and select a factory scene.
+- 25 keys and MIDI notes play the piano; pads both audition a note and select a factory preset.
 - CC64, the rear PEDAL jack and `Sustain` latch the dampers.
 - Six house pages: SOUND · ENV · LFO · ARP · FX · SEQ. Encoders 1–4 edit the four values shown above F1–F6.
-- F1/F6 next page/save, F2/F4 previous/next scene, F3/PLAY demo, F5/HOME controls overview, REC/STOP panic.
+- F1/F6 next page/save, F2/F4 previous/next preset, F3/PLAY demo, F5/HOME controls overview, REC/STOP panic.
 - DATA + ENTER reaches every displayed control via FOCUS.
-- The custom Editor page adds a scene grid, Character slider, mic buttons and a **Diagnose** row. Firmware stays fully playable without it.
+- The custom Editor page adds a preset grid, Character slider, mic buttons and a **Diagnose** row. Firmware stays fully playable without it.
 
 ### Diagnosing the sound
 
@@ -40,11 +40,17 @@ Then switch layers back on one at a time: `Duplex` · `Sympathetic` · `Soundboa
 
 The masks are level-matched: `BARE STRINGS`, `NATURAL` and `ALL ON` sit within a few dB, so a change in tone is the layer you switched, not a volume jump. The mask is also the `jo_diag` parameter (0–31), so it works with the standard Editor and DAW automation too; the custom Editor highlights follow that value. Editor byte `0x60 <mask>` is still accepted. It is outside the 27 stored engine controls, so it does not change presets or saved sound.
 
-### 16 factory scenes
+### 16 factory presets
 
 Home Grand · Concert Grand · Jazz Grand · Studio Grand · Upright · Tack Piano · Saloon Piano · Honky Tonk · Felt Piano · Tape Piano · Close Mic · Warm Room · Deep Sustain · Upright Mono · Saloon Honky · Ambient Grand
 
-The upright, tack, saloon, honky-tonk, felt and tape scenes use internal body variants that alter decay, tuning spread, brightness, hammer noise and resonance — no sample swaps.
+The upright, tack, saloon, honky-tonk, felt and tape presets use internal body variants that alter decay, tuning spread, brightness, hammer noise and resonance — no sample swaps.
+
+### 20 piano models
+
+Steinway D Hamburg · Steinway D New York · Steinway B · Steinway O · Bösendorfer 290 · Bösendorfer 225 · Yamaha CFX · Yamaha C7 · Yamaha S6X · Yamaha U3 · Fazioli F308 · Fazioli F278 · Bechstein D282 · Bechstein C234 · Blüthner Model 1 · Mason & Hamlin CC · Kawai SK-EX · Baldwin SD10 · Petrof P284 · Grotrian Concert Royal
+
+The model is not a hidden tone control. Choosing one re-voices the current preset: it shifts that preset's 27 stored values (hammer hardness, strike noise, brightness, unison spread, inharmonicity, duplex, sympathetic resonance and pedal body), so the sliders in the Editor move and the instrument can be saved with the preset. Switching models applies only the difference between the two voicings, so edits made on top of the preset are kept. The model also selects its own board fingerprint (50 body modes, bridge coupling, board Q and radiation weight).
 
 ## Building
 
@@ -76,13 +82,13 @@ node sdk/tools/vibe-check.mjs sdk/build/little-piano.wasm --manifest firmware/li
 node sdk/tools/wasmtest.mjs sdk/build/little-piano.wasm firmware/little-piano/wasmtest.json out/
 ```
 
-`wasmtest.json` exercises sustain, several scenes, mic positions, felt/tape bodies, HOME and the demo and writes `audio.wav` plus screenshots into `out/`.
+`wasmtest.json` exercises sustain, several presets, mic positions, felt/tape bodies, HOME and the demo and writes `audio.wav` plus screenshots into `out/`.
 
 ## Files
 
 - `firmware/little-piano/main.c` — parameters, pages, FOCUS, state, demo, arpeggiator, MIDI/pedal routing and editor bytes.
 - `firmware/little-piano/little_piano_engine.c/.h` — allocation-free DSP engine and public control struct.
-- `firmware/little-piano/little_piano_presets.h` — generated 16-scene table (from `tools/make_presets.py`).
+- `firmware/little-piano/little_piano_presets.h` — generated 16-preset table (from `tools/make_presets.py`).
 - `firmware/little-piano/editor/index.html` — optional custom Editor page.
 - `firmware/little-piano/firmware.json`, `icon.png`, `wasmtest.json` — manifest, tile and render script.
 - `sdk/` — vendored VIBE FM SDK, Apache-2.0; see `THIRD-PARTY-NOTICES.md`.

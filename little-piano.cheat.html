@@ -18,7 +18,7 @@
 <h2>Play</h2>
 <table>
   <tr><th>25 keys / MIDI</th><td>Play the piano. MIDI CC64 and the rear PEDAL jack are the damper pedal.</td></tr>
-  <tr><th>16 pads</th><td>Audition a note and select one of the 16 factory scenes.</td></tr>
+  <tr><th>16 pads</th><td>Audition a note and select one of the 16 factory presets.</td></tr>
   <tr><th>Sustain</th><td>Hold CC64 / pedal for sympathetic strings, duplex sparkle and damper lift.</td></tr>
   <tr><th>REC / STOP</th><td>Panic: stop the demo and silence all voices.</td></tr>
 </table>
@@ -27,9 +27,9 @@
 <table>
   <tr><th>K1–K6</th><td>SOUND · ENV · LFO · ARP · FX · SEQ</td></tr>
   <tr><th>Encoders 1–4</th><td>The four values shown on the open page.</td></tr>
-  <tr><th>ENC A / B</th><td>Change page / step factory scene.</td></tr>
+  <tr><th>ENC A / B</th><td>Change page / step factory preset.</td></tr>
   <tr><th>F1 / F6</th><td>Next page / save state to the DAW project.</td></tr>
-  <tr><th>F2 / F4</th><td>Previous / next factory scene.</td></tr>
+  <tr><th>F2 / F4</th><td>Previous / next factory preset.</td></tr>
   <tr><th>F3 / PLAY</th><td>Start or stop the built-in demo.</td></tr>
   <tr><th>F5 / HOME</th><td>Controls overview; HOME again closes it.</td></tr>
   <tr><th>DATA + ENTER</th><td>FOCUS: turn DATA to walk the page, press ENTER to select.</td></tr>
@@ -40,12 +40,12 @@
   <tr><th>SOUND</th><td>Character · Hammer Hard · Strike Noise · Brightness</td></tr>
   <tr><th>ENV</th><td>Attack · Decay · Release · Felt</td></tr>
   <tr><th>LFO</th><td>Unison · Note Drift · Duplex · Duplex Time</td></tr>
-  <tr><th>ARP</th><td>Arpeggiator · Arp Rate · Arp Octave · Scene</td></tr>
+  <tr><th>ARP</th><td>Arpeggiator · Arp Rate · Arp Octave · Preset</td></tr>
   <tr><th>FX</th><td>Sympathetic · Soundboard · Cabinet · Pedal Body</td></tr>
   <tr><th>SEQ</th><td>Mic Position · Ambience · Tape · Compression</td></tr>
 </table>
 
-<h2>Factory scenes</h2>
+<h2>Factory presets</h2>
 <p>
 <span class="pill">01 Home Grand</span><span class="pill">02 Concert Grand</span><span class="pill">03 Jazz Grand</span><span class="pill">04 Studio Grand</span>
 <span class="pill">05 Upright</span><span class="pill">06 Tack Piano</span><span class="pill">07 Saloon Piano</span><span class="pill">08 Honky Tonk</span>
@@ -55,15 +55,15 @@
 
 <h2>Editor page bytes</h2>
 <table>
-  <tr><th>0x20</th><td>Request the current scene status.</td></tr>
+  <tr><th>0x20</th><td>Request the current preset status.</td></tr>
   <tr><th>0x21</th><td>Save state.</td></tr>
   <tr><th>0x22</th><td>Stop demo and all notes off.</td></tr>
   <tr><th>0x23</th><td>Toggle demo.</td></tr>
   <tr><th>0x24</th><td>All notes off.</td></tr>
   <tr><th>0x30 [0/1]</th><td>Set or toggle latched sustain.</td></tr>
-  <tr><th>0x40 scene</th><td>Select a factory scene 0–15.</td></tr>
+  <tr><th>0x40 preset</th><td>Select a factory preset 0–15.</td></tr>
   <tr><th>0x50 note vel</th><td>Play a note from the page (velocity 0 releases).</td></tr>
 </table>
-<small>Firmware status: <code>little-piano|&lt;scene&gt;|&lt;name&gt;</code></small>
+<small>Firmware status: <code>little-piano|&lt;preset&gt;|&lt;name&gt;</code></small>
 </body>
 </html>

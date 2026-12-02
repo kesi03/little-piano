@@ -14,8 +14,10 @@
 #define JO_DUPLEX_MAX   4096
 #define JO_REVERB_MAX   4096
 #define JO_AP_MAX       640
-#define JO_SYM_MODES    18
+#define JO_DISP_MAX     6
+#define JO_SYM_MODES    88
 #define JO_ALIQUOT_MODES 4
+#define JO_BODY_PROFILE_MODES 50
 #define JO_BODY_MODES   50
 #define JO_MIN_NOTE     21
 #define JO_LOG2E        1.4426950408889634f
@@ -29,10 +31,9 @@ typedef struct {
   float lp_gain[JO_STRINGS], lp_gain_tgt[JO_STRINGS], dc[JO_STRINGS], dc_a[JO_STRINGS], yp[JO_STRINGS];
   float rel_dec[JO_STRINGS], ip_c[JO_STRINGS], ip_x[JO_STRINGS], ip_y[JO_STRINGS];
   float lvl[JO_STRINGS], hit[JO_STRINGS], spread[JO_STRINGS];
-  /* Two allpass sections per string give the StifKarp-style stiffness. */
-  float ap_x1[JO_STRINGS][2], ap_x2[JO_STRINGS][2];
-  float ap_y1[JO_STRINGS][2], ap_y2[JO_STRINGS][2];
-  float ap_a1[JO_STRINGS][2], ap_a2[JO_STRINGS][2];
+  float dp_s[JO_STRINGS][JO_DISP_MAX];
+  float dp_a[JO_STRINGS];
+  int dp_n[JO_STRINGS];
   float hammer_env, hammer_dec, hammer_a, hammer_lp[4], attack_mix, bridge;
   float pan, drift, variation, damp, rel_s, bridge_norm;
   float hammer_bright, hammer_core, attack_len, attack_lp, attack_lp_a;
@@ -41,7 +42,7 @@ typedef struct {
 } jo_voice;
 
 typedef struct {
-  float hardness, hammer_noise, hammer_attack, brightness, string_alpha;
+  float hardness, hammer_noise, hammer_attack, brightness;
   float detune, drift, decay, release;
   float sympathetic, duplex, duplex_ms, dup_fb;
   float soundboard, cabinet, pedal_res;
@@ -70,10 +71,7 @@ static int DUP_LEN = 720;
 static float SY_Y1[JO_SYM_MODES], SY_Y2[JO_SYM_MODES];
 static float SY_A1[JO_SYM_MODES], SY_A2[JO_SYM_MODES], SY_B0[JO_SYM_MODES];
 static float SY_PAN[JO_SYM_MODES];
-static const int SY_NOTE[JO_SYM_MODES] = {
-  36, 40, 43, 45, 48, 52, 55, 57, 60, 62, 64, 67,
-  69, 72, 74, 76, 79, 81
-};
+static float SY_DAMP;
 
 /* Aliquot partials: the high, glassy overtones of a struck unison. */
 static float AL_Y1[JO_ALIQUOT_MODES], AL_Y2[JO_ALIQUOT_MODES];
@@ -94,7 +92,7 @@ static float BD_PANL[JO_BODY_MODES], BD_PANR[JO_BODY_MODES];
 
 /* Most piano energy comes from the lower modes; the research curve is
  * 1/sqrt(f), which is also close to measured bridge admittance. */
-static const float BD_BASE_HZ[JO_BODY_MODES] = {
+static const float BD_BASE_HZ[JO_BODY_PROFILE_MODES] = {
      55.0f,  73.0f,  92.0f, 110.0f, 128.0f,
     146.0f, 167.0f, 190.0f, 215.0f, 245.0f,
     278.0f, 315.0f, 355.0f, 400.0f, 450.0f,
@@ -107,7 +105,7 @@ static const float BD_BASE_HZ[JO_BODY_MODES] = {
    5860.0f,6190.0f,6530.0f,6880.0f,7240.0f
 };
 
-static const float BD_STEINWAY_NY_HZ[JO_BODY_MODES] = {
+static const float BD_STEINWAY_NY_HZ[JO_BODY_PROFILE_MODES] = {
      58.0f,  76.0f,  96.0f, 116.0f, 136.0f,
     156.0f, 178.0f, 202.0f, 228.0f, 258.0f,
     292.0f, 330.0f, 373.0f, 420.0f, 472.0f,
@@ -120,7 +118,7 @@ static const float BD_STEINWAY_NY_HZ[JO_BODY_MODES] = {
    7346.0f,7934.0f,8569.0f,9255.0f,9996.0f
 };
 
-static const float BD_BOSENDORFER_HZ[JO_BODY_MODES] = {
+static const float BD_BOSENDORFER_HZ[JO_BODY_PROFILE_MODES] = {
      46.0f,  59.0f,  71.0f,  84.0f,  97.0f,
     111.0f, 126.0f, 142.0f, 160.0f, 180.0f,
     202.0f, 226.0f, 252.0f, 281.0f, 312.0f,
@@ -133,7 +131,7 @@ static const float BD_BOSENDORFER_HZ[JO_BODY_MODES] = {
    6724.0f,7443.0f,8245.0f,9142.0f,10148.0f
 };
 
-static const float BD_YAMAHA_CFX_HZ[JO_BODY_MODES] = {
+static const float BD_YAMAHA_CFX_HZ[JO_BODY_PROFILE_MODES] = {
      57.0f,  76.0f,  96.0f, 116.0f, 138.0f,
     161.0f, 185.0f, 211.0f, 239.0f, 269.0f,
     302.0f, 338.0f, 377.0f, 420.0f, 467.0f,
@@ -146,7 +144,7 @@ static const float BD_YAMAHA_CFX_HZ[JO_BODY_MODES] = {
   10044.0f,10896.0f,11784.0f,12712.0f,13684.0f
 };
 
-static const float BD_YAMAHA_C7_HZ[JO_BODY_MODES] = {
+static const float BD_YAMAHA_C7_HZ[JO_BODY_PROFILE_MODES] = {
      62.0f,  83.0f, 104.0f, 126.0f, 149.0f,
     173.0f, 198.0f, 225.0f, 254.0f, 285.0f,
     319.0f, 356.0f, 396.0f, 440.0f, 488.0f,
@@ -159,7 +157,7 @@ static const float BD_YAMAHA_C7_HZ[JO_BODY_MODES] = {
   11077.0f,12253.0f,13552.0f,14991.0f,16583.0f
 };
 
-static const float BD_FAZIOLI_HZ[JO_BODY_MODES] = {
+static const float BD_FAZIOLI_HZ[JO_BODY_PROFILE_MODES] = {
      52.0f,  69.0f,  86.0f, 104.0f, 123.0f,
     143.0f, 164.0f, 186.0f, 210.0f, 236.0f,
     264.0f, 295.0f, 329.0f, 367.0f, 409.0f,
@@ -172,7 +170,7 @@ static const float BD_FAZIOLI_HZ[JO_BODY_MODES] = {
   10699.0f,11876.0f,13180.0f,14627.0f,16233.0f
 };
 
-static const float BD_BLUETHNER_HZ[JO_BODY_MODES] = {
+static const float BD_BLUETHNER_HZ[JO_BODY_PROFILE_MODES] = {
      51.0f,  67.0f,  83.0f, 100.0f, 118.0f,
     137.0f, 157.0f, 179.0f, 203.0f, 229.0f,
     257.0f, 288.0f, 323.0f, 361.0f, 404.0f,
@@ -185,7 +183,7 @@ static const float BD_BLUETHNER_HZ[JO_BODY_MODES] = {
   11852.0f,13204.0f,14712.0f,16392.0f,18263.0f
 };
 
-static const float BD_KAWAI_HZ[JO_BODY_MODES] = {
+static const float BD_KAWAI_HZ[JO_BODY_PROFILE_MODES] = {
      50.0f,  66.0f,  82.0f,  99.0f, 117.0f,
     136.0f, 156.0f, 178.0f, 202.0f, 228.0f,
     256.0f, 287.0f, 321.0f, 359.0f, 401.0f,
@@ -242,6 +240,17 @@ static float RV_FB, RV_MIX;
 
 static float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
 static float noise(void) { return vd_noise_next(&RNG); }
+
+static float mode_jitter(int mode, uint32_t salt)
+{
+  uint32_t x = (uint32_t)(mode + 1) * 0x9E3779B9u ^ salt;
+  x ^= x >> 16;
+  x *= 0x7FEB352Du;
+  x ^= x >> 15;
+  x *= 0x846CA68Bu;
+  x ^= x >> 16;
+  return (float)(x >> 8) * (2.0f / 16777215.0f) - 1.0f;
+}
 
 static float lerp(float a, float b, float t)
 {
@@ -319,37 +328,22 @@ static void mode_coef(float *a1, float *a2, float *b0, float hz, float q, float 
   *b0 = (1.0f - r) * gain;
 }
 
-/* STK StifKarp uses cascaded allpasses to stretch the upper partials.  This
- * is the same two-pole form, kept tiny so the pitch stays anchored. */
-static float allpass_tick(float *x1, float *x2, float *y1, float *y2,
-                          float a1, float a2, float in)
-{
-  float y = a2 * in + a1 * *x1 + *x2 - a2 * *y2 - a1 * *y1;
-  *x2 = *x1;
-  *x1 = in;
-  *y2 = *y1;
-  *y1 = y;
-  return y;
-}
-
-/* atan(q) series for |q| <= 0.95; error below 0.001 rad. */
-static float atan_series(float q)
-{
-  float q2;
-  if (q > 0.95f) q = 0.95f;
-  if (q < -0.95f) q = -0.95f;
-  q2 = q * q;
-  return q * (1.0f + q2 * (-0.33333333f + q2 * (0.2f
-        + q2 * (-0.14285715f + q2 * (0.11111111f
-        + q2 * (-0.09090909f + q2 * 0.07692308f))))));
-}
-
-/* atan is only accurate near zero; use the reciprocal identity outside it. */
+/* atan with range reduction: |q|>1 via the reciprocal, then q>tan(pi/8) via
+ * the half-angle identity, then a 5-term series on |q|<=0.4142. */
 static float atan_full(float q)
 {
-  if (q > 0.95f) return JO_PI * 0.5f - atan_series(1.0f / q);
-  if (q < -0.95f) return -JO_PI * 0.5f - atan_series(1.0f / q);
-  return atan_series(q);
+  float sgn = 1.0f, off = 0.0f, mul = 1.0f, q2;
+  if (q < 0.0f) { q = -q; sgn = -1.0f; }
+  if (q > 1.0f) { q = 1.0f / q; off = JO_PI * 0.5f; mul = -1.0f; }
+  if (q > 0.41421356f) {
+    q = (1.0f - q) / (1.0f + q);
+    off += mul * JO_PI * 0.25f;
+    mul = -mul;
+  }
+  q2 = q * q;
+  q = q * (1.0f + q2 * (-0.33333333f + q2 * (0.2f
+        + q2 * (-0.14285714f + q2 * 0.11111111f))));
+  return sgn * (off + mul * q);
 }
 
 /* No vd_atan2 in the SDK; this covers both quadrants well enough for delays. */
@@ -360,59 +354,74 @@ static float arg_approx(float re, float im)
   return im >= 0.0f ? JO_PI * 0.5f : -JO_PI * 0.5f;
 }
 
-/* Frequency response of the mixed one-pole string loop filter.  The phase
- * delay is subtracted from the delay-line length so brightness does not pull
- * the note flat.  The caller compensates the magnitude at the fundamental. */
-static void loop_resp(float b, float a, float w, float *mag, float *delay)
+/* Phase delay (samples) of H(z) = (1-p)/(1-p z^-1) at w rad/sample. */
+static float lp_delay(float p, float w)
 {
-  float p = 1.0f - a, turns = w / JO_TWOPI;
+  float turns = w / JO_TWOPI;
   float c = jo_cos_t(turns), s = jo_sin_t(turns);
-  float dr = 1.0f - p * c, di = p * s;
-  float d2 = dr * dr + di * di;
-  float re, im;
-  if (d2 < 1.0e-8f) d2 = 1.0e-8f;
-  re = b + (1.0f - b) * a * dr / d2;
-  im = -(1.0f - b) * a * di / d2;
-  if (re < 0.0001f) re = 0.0001f;
-  *mag = vd_sqrt(re * re + im * im);
-  *delay = -arg_approx(re, im) / w;
+  return atan_full(p * s / (1.0f - p * c)) / w;
 }
 
-/* Find the least bypass that keeps the loop magnitude at or above target.
- * Raising b is a stable alternative to a scalar gain above one: the mixed
- * one-pole/direct filter never exceeds unity at any frequency, so the explicit
- * T60 coefficient is the only decay the string sees. */
-static float comp_b(float b, float a, float w, float target)
+/* One-pole loss filter g*(1-p)/(1-p z^-1) with per-pass gain G0 at w0 and Gh
+ * at wh.  The pole is capped: with unity DC gain a one-pole can only lose so
+ * much at w0, and g must stay <= 1 or the loop is unstable (this is the job
+ * the old comp_b did). */
+static void loss_filter(float G0, float Gh, float w0, float wh, float *g, float *p)
 {
-  float p = 1.0f - a, turns = w / JO_TWOPI;
+  float c0 = jo_cos_t(w0 / JO_TWOPI), ch = jo_cos_t(wh / JO_TWOPI);
+  float R = (G0 / Gh) * (G0 / Gh), x, pp, pmax, a, q;
+  if (R < 1.0001f) { *p = 0.0f; *g = vd_minf(G0, 0.99999f); return; }
+  x  = vd_maxf((R * c0 - ch) / (R - 1.0f), 1.0f);
+  pp = x - vd_sqrt(x * x - 1.0f);
+  a = 1.0f - G0 * G0;
+  q = 1.0f - G0 * G0 * c0;
+  pmax = a > 1.0e-7f ? a / (q + vd_sqrt(vd_maxf(q * q - a * a, 0.0f))) : 0.0f;
+  if (pp > pmax) pp = pmax;
+  *p = pp;
+  *g = vd_minf(G0 * vd_sqrt(1.0f - 2.0f * pp * c0 + pp * pp) / (1.0f - pp),
+               0.99999f);
+}
+
+/* Phase delay (samples) of A(z) = (a + z^-1)/(1 + a z^-1) at w rad/sample.
+ * a < 0 gives a delay that falls with frequency, which is what stiffness needs. */
+static float ap1_delay(float a, float w)
+{
+  float turns = w / JO_TWOPI;
   float c = jo_cos_t(turns), s = jo_sin_t(turns);
-  float dr = 1.0f - p * c, di = p * s;
-  float d2 = dr * dr + di * di;
-  float lr, li, ar, ai, aa, bb, cc, disc, r1, r2, cand, best = b, bestm = -1.0f;
-  float mag, delay;
-  int qi;
-  loop_resp(b, a, w, &mag, &delay);
-  if (mag >= target) return b;
-  if (d2 < 1.0e-8f) d2 = 1.0e-8f;
-  lr = a * dr / d2;
-  li = -a * di / d2;
-  ar = 1.0f - lr;
-  ai = -li;
-  aa = ar * ar + ai * ai;
-  bb = 2.0f * (lr * ar + li * ai);
-  cc = lr * lr + li * li - target * target;
-  disc = bb * bb - 4.0f * aa * cc;
-  if (disc < 0.0f || aa < 1.0e-12f) return 1.0f;
-  disc = vd_sqrt(disc);
-  r1 = (-bb + disc) / (2.0f * aa);
-  r2 = (-bb - disc) / (2.0f * aa);
-  for (qi = 0; qi < 2; qi++) {
-    cand = qi ? r2 : r1;
-    if (cand < b || cand > 1.0f) continue;
-    loop_resp(cand, a, w, &mag, &delay);
-    if (mag >= target && mag > bestm) { best = cand; bestm = mag; }
+  return (arg_approx(a + c, s) - arg_approx(1.0f + a * c, a * s)) / w;
+}
+
+/* Choose a cascade whose phase-delay slope approximates stiff-string dispersion. */
+static int disp_design(float need, float w0, float wK, float budget, float *a_out)
+{
+  int m, it;
+  float a = 0.0f;
+  *a_out = 0.0f;
+  if (need < 0.002f || budget < 0.3f) return 0;
+  for (m = 1; m <= JO_DISP_MAX; m++) {
+    float lo = -0.97f, hi = 0.0f;
+    for (it = 0; it < 22; it++) {
+      float mid = 0.5f * (lo + hi);
+      float drop = (float)m * (ap1_delay(mid, w0) - ap1_delay(mid, wK));
+      if (drop > need) lo = mid; else hi = mid;
+    }
+    a = 0.5f * (lo + hi);
+    if (a >= -0.80f) break;
   }
-  return bestm < 0.0f ? 1.0f : best;
+  if (m > JO_DISP_MAX) m = JO_DISP_MAX;
+  while ((float)m * ap1_delay(a, w0) > budget && a < -0.01f) a *= 0.9f;
+  *a_out = a;
+  return m;
+}
+
+/* Circular raised-cosine pulse, centred at d = 0. */
+static float hpulse(float d, float len, float width)
+{
+  float u;
+  if (d >  0.5f * len) d -= len;
+  if (d < -0.5f * len) d += len;
+  u = vd_absf(d) / (0.5f * width);
+  return u < 1.0f ? 0.5f * (1.0f + vd_sin(0.5f * u + 0.25f)) : 0.0f;
 }
 
 /* Schroeder allpass for the ambience wet sum; two in series per side take the
@@ -461,8 +470,9 @@ static void compute_eff(void)
   E.felt = clamp01(CTRL.felt);
   E.body = body;
 
-  /* Piano-model multipliers act on the base voice before the body variants,
-   * so a scene can still take a Steinway or a Yamaha toward upright/felt. */
+  /* The model's voicing is baked into the preset controls by
+   * little_piano_model_voice(), so the Editor sliders show it.  Only the
+   * physical fingerprint (hammer law, bridge, board, radiation) stays here. */
   {
     const little_piano_model *M = &JO_MODELS[MODEL_APPLIED];
     E.hammer_k = M->hammer_k;
@@ -470,14 +480,6 @@ static void compute_eff(void)
     E.model_bridge = M->bridge;
     E.model_bright = M->bright;
     E.model_hf = M->hf;
-    E.hardness = clamp01(E.hardness * (0.60f + 0.40f * M->hammer_k));
-    E.hammer_noise = clamp01(E.hammer_noise * (0.80f + 0.20f * M->hammer_k));
-    E.brightness = clamp01(E.brightness * (0.78f + 0.22f * M->bright));
-    E.detune = vd_clamp(E.detune * (M->detune * (1.0f / 0.35f)), 0.0f, 4.0f);
-    E.inharmonicity = clamp01(E.inharmonicity * (0.55f + 0.45f * M->inharm));
-    E.duplex = clamp01(E.duplex + 0.45f * (M->duplex - 1.0f));
-    E.sympathetic = clamp01(E.sympathetic + 0.35f * (M->resonance - 1.0f));
-    E.pedal_res = clamp01(E.pedal_res + 0.20f * (M->resonance - 1.0f));
   }
 
   if (body == 1) {              /* upright */
@@ -507,17 +509,13 @@ static void compute_eff(void)
     E.hammer_noise = clamp01(E.hammer_noise - 0.55f * E.felt);
     E.sympathetic = clamp01(E.sympathetic - 0.25f * E.felt);
   }
-  /* The loop filter must stay near unity at the fundamental or it silently
-   * eats the T60 we set below.  A higher pole cutoff still attenuates upper
-   * partials, so brightness remains a colour rather than a decay control. */
-  E.string_alpha = 0.220f + 0.160f * E.brightness;
   /* Keep the duplex a colour, not a second instrument. */
   E.dup_fb = 0.06f + 0.20f * E.duplex;
 }
 
 static void compute_block_coeffs(void)
 {
-  static const float LOWS[5] = { 4200.0f, 3800.0f, 3600.0f, 3200.0f, 3800.0f };
+  static const float LOWS[5] = { 11000.0f, 9500.0f, 8500.0f, 6500.0f, 9000.0f };
   static const float HIGHS[5] = { 32.0f, 40.0f, 48.0f, 28.0f, 48.0f };
   static const float PRES[5] = { 0.08f, 0.18f, 0.14f, 0.05f, 0.14f };
   static const float DRIVE[5] = { 0.02f, 0.04f, 0.09f, 0.22f, 0.04f };
@@ -573,20 +571,19 @@ static void compute_block_coeffs(void)
   if (DUP_LEN > JO_DUPLEX_MAX - 2) DUP_LEN = JO_DUPLEX_MAX - 2;
 
   for (i = 0; i < JO_SYM_MODES; i++) {
-    float r = 0.974f + 0.025f * E.sympathetic;
-    float hz = vd_mtof(SY_NOTE[i]);
-    if (SUSTAIN) r += 0.002f;
-    if (r > 0.9995f) r = 0.9995f;
-    SY_A1[i] = 2.0f * r * vd_sin(hz / SR + 0.25f);
+    float hz  = vd_mtof(JO_MIN_NOTE + i);
+    float t60 = (1.0f + 3.0f * E.sympathetic) * vd_exp2(-(float)i / 40.0f) + 0.3f;
+    float r   = vd_exp2(-9.966f / (t60 * SR));
+    if (r > 0.99995f) r = 0.99995f;
+    SY_A1[i] = 2.0f * r * jo_cos_t(hz / SR);
     SY_A2[i] = -r * r;
     SY_B0[i] = (1.0f - r) * 1.4f;
-    SY_PAN[i] = ((i % 6) - 2.5f) * 0.12f;
+    SY_PAN[i] = (float)(i - 44) * 0.007f;
   }
+  SY_DAMP = vd_exp2(-9.966f / (0.20f * SR));  /* pedal up: dampers fall in ~0.2 s */
 
-  /* 50-mode soundboard.  Frequencies, 1/sqrt(f) energy and the 40/60/80/50 Q
-   * curve come from the research; models can swap in their own fingerprint or
-   * scale the same bank.  Coupling is reserved per register so the bass bridge
-   * drives the low modes and the treble bridge drives the high ones. */
+  /* Soundboard bank with deterministic frequency and Q variation.  Coupling
+   * remains register-dependent so each bridge region drives matching modes. */
   {
     const little_piano_model *M = &JO_MODELS[MODEL_APPLIED];
     float body_scale = 1.0f;
@@ -597,12 +594,13 @@ static void compute_block_coeffs(void)
     for (m = 0; m < JO_BODY_MODES; m++) {
       float hz = M->modes ? M->modes[m] : BD_BASE_HZ[m] * M->freq_scale;
       float q, gain, tilt, mn;
-      hz *= body_scale;
+      hz *= body_scale * (1.0f + 0.08f * mode_jitter(m, 0xA341316Cu));
       if (hz > 0.44f * SR) hz = 0.44f * SR;
       if (hz < 30.0f) hz = 30.0f;
       BD_FREQ[m] = hz;
 
       q = body_q(hz) * M->q;
+      q *= 1.0f + 0.25f * mode_jitter(m, 0xC8013EA4u);
       q *= 1.0f + 0.20f * E.cabinet;
       q = vd_clamp(q, 18.0f, 160.0f);
 
@@ -737,11 +735,9 @@ void little_piano_init(float sr)
       V[v].lvl[s] = 1.0f;
       V[v].hit[s] = 0.13f;
       V[v].spread[s] = 0.10f;
-      for (k = 0; k < 2; k++) {
-        V[v].ap_x1[s][k] = 0.0f; V[v].ap_x2[s][k] = 0.0f;
-        V[v].ap_y1[s][k] = 0.0f; V[v].ap_y2[s][k] = 0.0f;
-        V[v].ap_a1[s][k] = 0.0f; V[v].ap_a2[s][k] = 0.0f;
-      }
+      for (k = 0; k < JO_DISP_MAX; k++) V[v].dp_s[s][k] = 0.0f;
+      V[v].dp_a[s] = 0.0f;
+      V[v].dp_n[s] = 0;
     }
   }
   for (v = 0; v < 2; v++) {
@@ -801,10 +797,9 @@ void little_piano_reset(void)
       V[v].ip_c[s] = 0.0f;
       V[v].ip_x[s] = 0.0f;
       V[v].ip_y[s] = 0.0f;
-      for (k = 0; k < 2; k++) {
-        V[v].ap_x1[s][k] = 0.0f; V[v].ap_x2[s][k] = 0.0f;
-        V[v].ap_y1[s][k] = 0.0f; V[v].ap_y2[s][k] = 0.0f;
-      }
+      for (k = 0; k < JO_DISP_MAX; k++) V[v].dp_s[s][k] = 0.0f;
+      V[v].dp_a[s] = 0.0f;
+      V[v].dp_n[s] = 0;
     }
   }
   for (i = 0; i < 2; i++)
@@ -890,6 +885,53 @@ const char *little_piano_model_name(int model)
   return JO_MODELS[model].name;
 }
 
+void little_piano_model_voice(int model, little_piano_ctrl *c)
+{
+  const little_piano_model *M;
+  if (!c) return;
+  if (model < 0) model = 0;
+  if (model >= JO_MODEL_COUNT) model = JO_MODEL_COUNT - 1;
+  M = &JO_MODELS[model];
+  /* These are the values that used to be hidden multipliers in compute_eff().
+   * Baking them into the controls makes the model visible in the Editor and
+   * lets a preset keep (and save) the instrument it was voiced with. */
+  c->hardness = clamp01(c->hardness * (0.60f + 0.40f * M->hammer_k));
+  c->hammer_noise = clamp01(c->hammer_noise * (0.80f + 0.20f * M->hammer_k));
+  c->brightness = clamp01(c->brightness * (0.78f + 0.22f * M->bright));
+  c->detune = vd_clamp(c->detune * (M->detune * (1.0f / 0.35f)), 0.0f, 4.0f);
+  c->inharmonicity = clamp01(c->inharmonicity * (0.55f + 0.45f * M->inharm));
+  c->duplex = clamp01(c->duplex + 0.45f * (M->duplex - 1.0f));
+  c->sympathetic = clamp01(c->sympathetic + 0.35f * (M->resonance - 1.0f));
+  c->pedal_res = clamp01(c->pedal_res + 0.20f * (M->resonance - 1.0f));
+}
+
+void little_piano_model_shift(int from, int to, little_piano_ctrl *c)
+{
+  const little_piano_model *A, *B;
+  float r;
+  if (!c) return;
+  if (from < 0) from = 0;
+  if (from >= JO_MODEL_COUNT) from = JO_MODEL_COUNT - 1;
+  if (to < 0) to = 0;
+  if (to >= JO_MODEL_COUNT) to = JO_MODEL_COUNT - 1;
+  A = &JO_MODELS[from];
+  B = &JO_MODELS[to];
+  /* Move the controls by B/A, so edits made on top of the old model stay put.
+   * Multiplicative voicings shift by ratio; additive ones by difference. */
+  r = (0.60f + 0.40f * B->hammer_k) / (0.60f + 0.40f * A->hammer_k);
+  c->hardness = clamp01(c->hardness * r);
+  r = (0.80f + 0.20f * B->hammer_k) / (0.80f + 0.20f * A->hammer_k);
+  c->hammer_noise = clamp01(c->hammer_noise * r);
+  r = (0.78f + 0.22f * B->bright) / (0.78f + 0.22f * A->bright);
+  c->brightness = clamp01(c->brightness * r);
+  c->detune = vd_clamp(c->detune * (B->detune / A->detune), 0.0f, 4.0f);
+  r = (0.55f + 0.45f * B->inharm) / (0.55f + 0.45f * A->inharm);
+  c->inharmonicity = clamp01(c->inharmonicity * r);
+  c->duplex = clamp01(c->duplex + 0.45f * (B->duplex - A->duplex));
+  c->sympathetic = clamp01(c->sympathetic + 0.35f * (B->resonance - A->resonance));
+  c->pedal_res = clamp01(c->pedal_res + 0.20f * (B->resonance - A->resonance));
+}
+
 void little_piano_set_diag(int mask)
 {
   __atomic_store_n(&JO_DIAG, mask & JO_DIAG_ALL, __ATOMIC_RELEASE);
@@ -929,8 +971,8 @@ void little_piano_note_on(int note, int vel)
 {
   int v = -1, s, i, k;
   int oldest = -1, oldest_rel = -1;
-  float vel0, amp, strike, cents0, stretch, mean, base_br, steady_br, sv, ds;
-  float attack_s, t60, stiff, f, step, r2;
+  float vel0, amp, strike, cents0, stretch, mean, fc_s, fc_a, sv, ds;
+  float attack_s, t60;
   float press, soft, mid, core, eff_hard, zone_bright, zone_noise;
 
   if (vel <= 0) { little_piano_note_off(note); return; }
@@ -967,7 +1009,7 @@ void little_piano_note_on(int note, int vel)
   /* Compressible felt.  A soft blow only deforms the outer felt; a hard blow
    * pushes through it into the denser core.  The exponent gives pp a round,
    * dark attack while ff becomes bright and more percussive.  Smooth crossfades
-   * keep the transition continuous, and felt piano scenes delay core contact. */
+   * keep the transition continuous, and felt piano presets delay core contact. */
   press = vd_pow(vel0, 2.2f * E.hammer_exp) * (0.70f + 0.60f * E.hardness)
           * (1.0f - 0.40f * E.felt);
   soft = 1.0f - smoothstep(0.12f, 0.45f, press);
@@ -1003,6 +1045,7 @@ void little_piano_note_on(int note, int vel)
   V[v].hammer_env *= (1.0f - 0.35f * E.felt);
   {
     float hz = 260.0f + 1100.0f * zone_bright + 300.0f * E.hardness;
+    hz *= 0.45f + 0.55f * clamp01((float)(note - JO_MIN_NOTE) * (1.0f / 40.0f));
     if (hz > 2200.0f) hz = 2200.0f;
     V[v].hammer_a = 1.0f - vd_coef(1.0f / (JO_TWOPI * hz), SR);
   }
@@ -1045,18 +1088,27 @@ void little_piano_note_on(int note, int vel)
    * Model multiplier moves the bridge toward the bass-heavy boards. */
   V[v].bridge = vd_clamp(2.3f * E.model_bridge / (4.0f * vd_mtof(note)),
                          0.0002f, 0.0150f);
-  base_br = vd_clamp(0.46f + 0.07f * E.brightness + 0.06f * zone_bright
-                     + 0.02f * eff_hard, 0.0f, 0.98f);
-  steady_br = vd_clamp(0.12f + 0.07f * E.brightness
-                       + 0.04f * V[v].hammer_bright, 0.0f, 0.98f);
+  /* Loss-filter corners: the frequency where T60 has halved twice (T60/(1+(f/fc)^2)).
+   * Brightness moves it between about 1.2 and 2.5 kHz; bass strings damp
+   * their upper partials harder than the treble strings. */
+  {
+    float reg = vd_pow(vd_mtof(note) * (1.0f / 261.63f), 0.75f);
+    if (reg < 0.15f) reg = 0.15f;
+    if (reg > 1.0f) reg = 1.0f;
+    fc_s = (1200.0f + 1300.0f * E.brightness)
+           * (0.90f + 0.10f * E.model_hf) * reg;
+  }
+  fc_a = fc_s * (1.5f + 0.6f * V[v].hammer_bright);
   /* The bridge sees the speaking-length fundamental, not the detuned last
    * unison.  This one transform sets both the force pickup and the amount of
    * common motion shared between the strings of the unison. */
-  V[v].bridge_norm = 1.0f / vd_maxf(JO_TWOPI * vd_mtof(note) / SR, 0.001f);
+  V[v].bridge_norm = 1.0f / vd_maxf(JO_TWOPI * vd_maxf(vd_mtof(note), 300.0f) / SR,
+                                    0.001f);
 
   for (s = 0; s < V[v].nstr; s++) {
-    float cents, hz, target, line_target, apd = 0.0f, fd0 = 0.0f, fdS = 0.0f;
-    float b0, mag0 = 1.0f, magS = 1.0f, w0, B, norm, D;
+    float cents, hz, target, line_target, apd = 0.0f, fdS = 0.0f;
+    float w0, B, D, ps, pa, gs, ga, da = 0.0f;
+    int dm = 0;
     int len;
     /* The notes stay about -1 / 0 / +1 cents, but each string is a slightly
      * different physical object: level, hammer spot, contact patch and decay. */
@@ -1069,64 +1121,49 @@ void little_piano_note_on(int note, int vel)
      * the top octave hopelessly flat.  Six samples leaves room for stretch. */
     if (target < 6.0f) target = 6.0f;
 
-    /* Stiff strings stretch the upper partials.  Real inharmonicity rises
-     * steeply into the treble, so the allpass pole follows a B(n) curve
-     * instead of using one global value. */
+    /* Stiffness: B follows a register curve, scaled by the Inharmonicity control
+     * (the default 0.18 gives roughly the physical curve). */
     B = 0.0002f * vd_exp2((float)(note - 60) / 10.0f);
     if (B < 0.00015f) B = 0.00015f;
-    if (B > 0.010f) B = 0.010f;
-    norm = clamp01((B - 0.00015f) / 0.00985f);
-    stiff = 0.58f + 0.30f * E.inharmonicity + 0.20f * norm;
-    if (stiff > 0.82f) stiff = 0.82f;
-    r2 = stiff * stiff;
-    f = 2.0f * hz;
-    step = (0.25f * SR - f) * 0.25f;
-    if (step < 0.0f) step = 0.0f;
-    for (k = 0; k < 2; k++) {
-      float ff = f + (float)k * step;
-      float wt = hz / SR, ft, a1, a2, cw, sw, cw2, sw2;
-      float nr, ni, dr, di, re, im, ang;
-      if (ff > 0.45f * SR) ff = 0.45f * SR;
-      ft = ff / SR;
-      a1 = -2.0f * stiff * jo_cos_t(ft);
-      a2 = r2;
-      V[v].ap_a1[s][k] = a1;
-      V[v].ap_a2[s][k] = a2;
-      V[v].ap_x1[s][k] = 0.0f; V[v].ap_x2[s][k] = 0.0f;
-      V[v].ap_y1[s][k] = 0.0f; V[v].ap_y2[s][k] = 0.0f;
-      /* Exact phase delay at the fundamental, not group delay.  Both response
-       * polynomials are formed without atan2. */
-      cw = jo_cos_t(wt);
-      sw = jo_sin_t(wt);
-      cw2 = jo_cos_t(2.0f * wt);
-      sw2 = jo_sin_t(2.0f * wt);
-      nr = a2 + a1 * cw + cw2;
-      ni = -a1 * sw - sw2;
-      dr = 1.0f + a1 * cw + a2 * cw2;
-      di = -a1 * sw - a2 * sw2;
-      re = nr * dr + ni * di;
-      im = ni * dr - nr * di;
-      ang = arg_approx(re, im);
-      if (ang > 0.0f) ang -= JO_TWOPI;   /* unwrap the allpass phase */
-      apd += -ang / (JO_TWOPI * wt);
-    }
+    B *= 0.25f + 3.2f * E.inharmonicity;
+    if (B > 0.02f) B = 0.02f;
 
-    /* Allpass interpolation has unity gain at every frequency; the mixed
-     * one-pole loop filter does not.  Rather than a scalar gain above one
-     * (which also lifts DC and creates sub-fundamental howling), raise the
-     * direct-path mix until the fundamental loses under 0.1 dB per pass.
-     * The filter remains inside the unit circle, so dec sets the whole T60. */
+    /* Loss filter from a T60 curve. */
     w0 = JO_TWOPI * hz / SR;
-    b0 = vd_clamp(base_br * (1.0f + 0.035f * sv), 0.0f, 0.98f);
-    loop_resp(b0, E.string_alpha, w0, &mag0, &fd0);
-    loop_resp(steady_br, E.string_alpha, w0, &magS, &fdS);
-    /* Piano strings lose upper partials faster than the fundamental.  Leaving
-     * a little loop loss at f0 is what lets the mixed low-pass attenuate the
-     * harmonics instead of being bypassed almost completely. */
-    b0 = comp_b(b0, E.string_alpha, w0, 0.995f);
-    steady_br = comp_b(steady_br, E.string_alpha, w0, 0.997f);
-    /* Keep the phase correction of the final (bright) filter. */
-    loop_resp(steady_br, E.string_alpha, w0, &magS, &fdS);
+    ds = t60 * (1.0f + 0.030f * sv + 0.012f * V[v].variation);
+    if (ds < 0.15f) ds = 0.15f;
+    {
+      float Tp = 1.0f / hz;
+      float fh = vd_maxf(4000.0f, 4.0f * hz), wh, G0, Gs, Ga;
+      if (fh > 0.45f * SR) fh = 0.45f * SR;
+      wh = JO_TWOPI * fh / SR;
+      G0 = vd_exp2(-9.966f * Tp / ds);
+      Gs = vd_exp2(-9.966f * Tp * (1.0f + (fh / fc_s) * (fh / fc_s)) / ds);
+      Ga = vd_exp2(-9.966f * Tp * (1.0f + (fh / fc_a) * (fh / fc_a)) / ds);
+      loss_filter(G0, Gs, w0, wh, &gs, &ps);
+      loss_filter(G0, Ga, w0, wh, &ga, &pa);
+    }
+    fdS = lp_delay(ps, w0);
+
+    /* Dispersion cascade: put partial K at K*f0*sqrt(1+B*K^2). */
+    {
+      float tau0 = SR / hz, sB, fK, wK, need, budget;
+      int K = (int)(2500.0f / hz), Kmax = (int)(0.40f * SR / (1.15f * hz));
+      if (K > Kmax) K = Kmax;
+      if (K > 32) K = 32;
+      if (K < 2) K = 2;
+      sB = vd_sqrt(1.0f + B * (float)(K * K));
+      fK = (float)K * hz * sB;
+      wK = JO_TWOPI * fK / SR;
+      /* Include the loss filter's own delay slope in the target. */
+      need = tau0 * (1.0f - 1.0f / sB) + lp_delay(ps, wK) - lp_delay(ps, w0);
+      budget = target - fdS - 7.0f;
+      dm = disp_design(need, w0, wK, budget, &da);
+      apd = dm > 0 ? (float)dm * ap1_delay(da, w0) : 0.0f;
+    }
+    V[v].dp_n[s] = dm;
+    V[v].dp_a[s] = da;
+    for (k = 0; k < JO_DISP_MAX; k++) V[v].dp_s[s][k] = 0.0f;
     line_target = target - apd - fdS;
     if (line_target > (float)(JO_LINE - 2)) line_target = (float)(JO_LINE - 2);
     if (line_target < 6.0f) line_target = 6.0f;
@@ -1141,14 +1178,9 @@ void little_piano_note_on(int note, int vel)
     V[v].dc[s] = 0.0f;
     V[v].dc_a[s] = DC_A;
     V[v].yp[s] = 0.0f;
-    V[v].lp_gain[s] = 1.0f;
-    V[v].lp_gain_tgt[s] = 1.0f;
-    ds = t60 * (1.0f + 0.030f * sv + 0.012f * V[v].variation);
-    if (ds < 0.15f) ds = 0.15f;
-    /* renew is applied once per delay-line pass, whose period is len/SR. */
-    V[v].dec[s] = vd_exp2(-9.966f * ((float)len / SR) / ds);
-    V[v].br[s] = b0;
-    V[v].br_tgt[s] = steady_br;
+    V[v].lp_gain[s] = ga;  V[v].lp_gain_tgt[s] = gs;
+    V[v].br[s]      = pa;  V[v].br_tgt[s]      = ps;
+    V[v].dec[s]     = 1.0f;
     V[v].lvl[s] = 0.86f + 0.07f * (float)s + 0.04f * V[v].variation * sv;
     V[v].hit[s] = strike * (1.0f + 0.05f * sv + 0.02f * V[v].variation);
     {
@@ -1165,17 +1197,16 @@ void little_piano_note_on(int note, int vel)
       V[v].spread[s] = w;
     }
 
-    /* Narrow raised-cosine hammer contact.  The old broad triangle plus two
-     * smoothing passes was a guitar pluck; this is a short felt indentation. */
+    /* Two pulses at the strike point create the string's characteristic comb. */
     mean = 0.0f;
     {
-      float centre = V[v].hit[s] * (float)len;
+      float sep    = V[v].hit[s] * (float)len;
+      float c1     = 0.25f * (float)len;   /* only sets phase */
+      float norm_h = 1.0f / vd_maxf(2.0f * jo_sin_t(0.5f * V[v].hit[s]), 0.1f);
       for (i = 0; i < len; i++) {
-        float d = vd_absf((float)i - centre);
-        float u = d / (0.5f * V[v].spread[s]);
-        float g = 0.0f;
-        if (u < 1.0f) g = 0.5f * (1.0f + vd_sin(0.5f * u + 0.25f));
-        LINE[v][s][i] = g * amp * V[v].lvl[s] * (1.0f + 0.03f * noise());
+        float g = hpulse((float)i - c1, (float)len, V[v].spread[s])
+                - hpulse((float)i - (c1 + sep), (float)len, V[v].spread[s]);
+        LINE[v][s][i] = g * norm_h * amp * V[v].lvl[s] * (1.0f + 0.03f * noise());
         mean += LINE[v][s][i];
       }
     }
@@ -1286,19 +1317,18 @@ void little_piano_render(float *out_l, float *out_r, int n, const little_piano_c
       avg *= 1.0f / (float)nstr;
       for (s = 0; s < nstr; s++) {
         int pos = V[v].pos[s], next = pos + 1;
-        float y = y3[s], yc, lp, renew, bright;
+        float y = y3[s], yc, lp, renew, pole;
         if (next >= V[v].len[s]) next = 0;
         /* The three strings meet at one bridge pin.  A small share of the
          * common motion is exchanged before the loop filter, the signal-space
          * equivalent of displacement continuity and the shared hammer shank. */
         yc = y + V[v].bridge * 0.18f * (avg - y);
-        lp = V[v].lp[s] + E.string_alpha * (yc - V[v].lp[s]);
-        V[v].lp[s] = lp;
-        /* Bright hammer contact darkens into the string's steady tone. */
-        bright = V[v].br[s] + (V[v].br_tgt[s] - V[v].br[s]) * BRIGHT_COEF;
-        V[v].br[s] = bright;
+        pole = V[v].br[s] + (V[v].br_tgt[s] - V[v].br[s]) * BRIGHT_COEF;
+        V[v].br[s] = pole;
         V[v].lp_gain[s] += (V[v].lp_gain_tgt[s] - V[v].lp_gain[s]) * BRIGHT_COEF;
-        renew = (yc * bright + lp * (1.0f - bright)) * V[v].lp_gain[s];
+        lp = V[v].lp[s] + (1.0f - pole) * (yc - V[v].lp[s]);
+        V[v].lp[s] = lp;
+        renew = lp * V[v].lp_gain[s];
         /* Gain above one at the fundamental is safe; the loop high-pass makes
          * the net gain fall to zero at DC and at sub-fundamental modes. */
         {
@@ -1306,12 +1336,15 @@ void little_piano_render(float *out_l, float *out_r, int n, const little_piano_c
           V[v].dc[s] += V[v].dc_a[s] * (dcin - V[v].dc[s]);
           renew = dcin - V[v].dc[s];
         }
-        renew = allpass_tick(&V[v].ap_x1[s][0], &V[v].ap_x2[s][0],
-                             &V[v].ap_y1[s][0], &V[v].ap_y2[s][0],
-                             V[v].ap_a1[s][0], V[v].ap_a2[s][0], renew);
-        renew = allpass_tick(&V[v].ap_x1[s][1], &V[v].ap_x2[s][1],
-                             &V[v].ap_y1[s][1], &V[v].ap_y2[s][1],
-                             V[v].ap_a1[s][1], V[v].ap_a2[s][1], renew);
+        {
+          int n = V[v].dp_n[s], q;
+          float da = V[v].dp_a[s];
+          for (q = 0; q < n; q++) {
+            float yo = da * renew + V[v].dp_s[s][q];
+            V[v].dp_s[s][q] = renew - da * yo;
+            renew = yo;
+          }
+        }
         /* In-phase motion loses energy at the bridge; the aftersound lives
          * in the difference between the strings. */
         renew -= V[v].bridge * avg;
@@ -1401,14 +1434,22 @@ void little_piano_render(float *out_l, float *out_r, int n, const little_piano_c
     DUP_POS++;
     if (DUP_POS >= DUP_LEN) DUP_POS = 0;
 
-    /* Sympathetic strings: mostly active with the pedal down. */
-    if (diag & JO_DIAG_SYM) {
+    /* Sympathetic resonators are only audible with sustain. While damped,
+     * decay their stored energy without spending a resonator tick per mode. */
+    if ((diag & JO_DIAG_SYM) && SUSTAIN) {
+      float g = 0.15f * (0.25f + 0.75f * E.sympathetic);
+      float in = bus + dup_l * 0.15f;
       for (j = 0; j < JO_SYM_MODES; j++) {
-        float y, g = (SUSTAIN ? 0.42f : 0.05f) * (0.25f + 0.75f * E.sympathetic);
-        resonator(&SY_Y1[j], &SY_Y2[j], SY_A1[j], SY_A2[j], SY_B0[j], bus + dup_l * 0.15f);
+        float y;
+        resonator(&SY_Y1[j], &SY_Y2[j], SY_A1[j], SY_A2[j], SY_B0[j], in);
         y = SY_Y1[j] * g;
         sym_l += y * (1.0f - 0.5f * SY_PAN[j]);
         sym_r += y * (1.0f + 0.5f * SY_PAN[j]);
+      }
+    } else {
+      for (j = 0; j < JO_SYM_MODES; j++) {
+        SY_Y1[j] *= SY_DAMP;
+        SY_Y2[j] *= SY_DAMP;
       }
     }
 

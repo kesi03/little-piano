@@ -1,5 +1,5 @@
 {
-  "what": "A non-sampled physical-model piano recording system: three detuned strings per note, nonlinear hammers, sympathetic and duplex resonance, soundboard/cabinet modes, pedal mechanics, five virtual microphones and 16 factory scenes.",
+  "what": "A non-sampled physical-model piano recording system: three detuned strings per note, nonlinear hammers, sympathetic and duplex resonance, soundboard/cabinet modes, pedal mechanics, five virtual microphones and 16 factory presets.",
   "author": "Kester Simm",
   "kinds": [
     "synth",

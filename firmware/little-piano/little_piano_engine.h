@@ -3,7 +3,7 @@
  * The engine is a fixed-memory, allocation-free audio-flow module.  Every note
  * is three slightly detuned Karplus-Strong strings struck by a nonlinear
  * hammer.  Each string carries a light StifKarp-style allpass stiffness, with
- * aliquot, duplex and sympathetic resonators around it.  A fifty-mode
+ * aliquot, duplex and sympathetic resonators around it.  A 50-mode
  * soundboard with register-dependent bridge coupling, cabinet modes, pedal/key
  * mechanics, virtual microphones, tape colour and a small ambience network
  * complete the instrument.  No samples, no IRs, no host calls.
@@ -18,9 +18,11 @@
 #define JO_CTRL_COUNT 27
 #define JO_MODEL_COUNT 20
 
-/* Compact per-instrument DSP multipliers.  All 20 pianos share one engine;
- * these values move the hammer, strings, bridge, board, duplex and radiation
- * together.  A few models also carry their own 50-mode board fingerprint. */
+/* Compact per-instrument DSP description.  All 20 pianos share one engine.
+ * The voicing values are baked into the preset controls by
+ * little_piano_model_voice(); the physical values (hammer law, bridge, board,
+ * Q, duplex and radiation) stay in the engine.  A few models also carry their
+ * own 50-mode board fingerprint. */
 typedef struct {
   const char *name;
   float hammer_k;       /* felt stiffness / attack weight */
@@ -82,6 +84,14 @@ typedef struct {
   float body;           /* 0 grand, 1 upright, 2 tack, 3 saloon, 4 honky-tonk, 5 felt, 6 tape */
   float felt;           /* felt-piano damping and muting */
 } little_piano_ctrl;
+
+/* Apply a model's voicing to a preset's controls.  The result is what the
+ * Editor shows: selecting a model rewrites the 27 visible values, so the
+ * preset values themselves carry the instrument, not a hidden multiplier. */
+void little_piano_model_voice(int model, little_piano_ctrl *c);
+/* Move already-voiced controls from one model to another by the difference of
+ * their voicings, so the player's own edits survive a model change. */
+void little_piano_model_shift(int from, int to, little_piano_ctrl *c);
 
 enum {
   JO_MECH_KEY_DOWN = 0,

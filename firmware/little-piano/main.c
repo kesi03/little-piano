@@ -31,6 +31,7 @@ enum {
   P_DAMPER_NOISE, P_MIC, P_AMBIENCE, P_TAPE, P_COMPRESSION,
   P_WIDTH, P_INHARMONICITY, P_BODY, P_FELT,
   P_DIAG,
+  P_MODEL,
 
   P_COUNT
 };
@@ -39,12 +40,26 @@ static const char *const ON_OFF[] = { "OFF", "ON" };
 static const char *const ARP_RATES[] = { "1/4", "1/8", "1/12", "1/16", "1/24", "1/32", "1/48", "1/64" };
 static const char *const MIC_POS[] = { "Close", "Jazz", "Floor", "Vintage", "Ambience" };
 static const char *const BODY_TYPES[] = { "Grand", "Upright", "Tack", "Saloon", "Honky", "Felt", "Tape" };
+static const char *const PRESET_NAMES[] = {
+  "Home Grand", "Concert Grand", "Jazz Grand", "Studio Grand",
+  "Upright", "Tack Piano", "Saloon Piano", "Honky Tonk",
+  "Felt Piano", "Tape Piano", "Close Mic", "Warm Room",
+  "Deep Sustain", "Upright Mono", "Saloon Honky", "Ambient Grand"
+};
+static const char *const MODEL_NAMES[JO_MODEL_COUNT] = {
+  "Steinway D Hamburg", "Steinway D New York", "Steinway B", "Steinway O",
+  "Bosendorfer 290", "Bosendorfer 225", "Yamaha CFX", "Yamaha C7",
+  "Yamaha S6X", "Yamaha U3", "Fazioli F308", "Fazioli F278",
+  "Bechstein D282", "Bechstein C234", "Bluethner Model 1",
+  "Mason Hamlin CC", "Kawai SK-EX", "Baldwin SD10", "Petrof P284",
+  "Grotrian Concert Royal"
+};
 
 #define PV(id, name, min, max, def, unit) { id, name, min, max, def, unit, 0, 0 }
 #define PE(id, name, min, max, def, unit, steps, choices) { id, name, min, max, def, unit, steps, choices }
 
 static const vibe_param PARAMS[P_COUNT] = {
-  PE("program", "Scene", 0, 15, 0, "", 16, 0),
+  PE("program", "Preset", 0, 15, 0, "", 16, PRESET_NAMES),
   PV("octave", "Octave", -2, 2, 0, "oct"),
   PV("transpose", "Transpose", -12, 12, 0, "st"),
   PE("arp_on", "Arpeggiator", 0, 1, 0, "", 2, ON_OFF),
@@ -81,12 +96,13 @@ static const vibe_param PARAMS[P_COUNT] = {
   PV("jo_inharmonicity", "Inharmonic", 0, 1, 0.18f, ""),
   PE("jo_body", "Body", 0, 6, 0, "", 7, BODY_TYPES),
   PV("jo_felt", "Felt", 0, 1, 0.0f, ""),
-  PV("jo_diag", "Diag Mask", 0, 31, 31, "")
+  PV("jo_diag", "Diag Mask", 0, 31, 31, ""),
+  PE("jo_model", "Piano Model", 0, JO_MODEL_COUNT - 1, 0, "", JO_MODEL_COUNT, MODEL_NAMES)
 };
 
 #define GROUP(tab, card) tab " · " card
 static const char *const GROUPS[P_COUNT] = {
-  GROUP("SCENES", "SCENES"), GROUP("PERFORMANCE", "PERFORMANCE"), GROUP("PERFORMANCE", "PERFORMANCE"),
+  GROUP("PRESETS", "PRESETS"), GROUP("PERFORMANCE", "PERFORMANCE"), GROUP("PERFORMANCE", "PERFORMANCE"),
   GROUP("PERFORMANCE", "PERFORMANCE"), GROUP("PERFORMANCE", "PERFORMANCE"), GROUP("PERFORMANCE", "PERFORMANCE"),
   GROUP("OUTPUT", "OUTPUT"), GROUP("PERFORMANCE", "PERFORMANCE"),
 
@@ -99,11 +115,12 @@ static const char *const GROUPS[P_COUNT] = {
   GROUP("MECHANICS", "MECHANICS"), GROUP("MICS", "MICS"), GROUP("MICS", "MICS"),
   GROUP("OUTPUT", "OUTPUT"), GROUP("OUTPUT", "OUTPUT"), GROUP("OUTPUT", "OUTPUT"),
   GROUP("STRINGS", "STRINGS"), GROUP("STRINGS", "STRINGS"), GROUP("MICS", "MICS"), GROUP("STRINGS", "STRINGS"),
-  GROUP("OUTPUT", "OUTPUT")
+  GROUP("OUTPUT", "OUTPUT"), GROUP("PRESETS", "MODELS")
 };
 
 static const vibe_card CARDS[] = {
-  { "SCENES", 12, "16 factory scenes; pads audition a note and choose a scene" },
+  { "PRESETS", 12, "16 factory presets; pads audition a note and choose a preset" },
+  { "MODELS", 6, "20 piano voicings with individual board profiles and instrument character" },
   { "PERFORMANCE", 6, "keys, pads, arpeggiator, sustain and the built-in demo" },
   { "CHARACTER", 6, "one macro from Subdued to Agitated: hammer, resonance, mic and compression" },
   { "HAMMER", 6, "felt hardness, strike noise and attack shape" },
@@ -119,6 +136,7 @@ static const vibe_card CARDS[] = {
 static volatile int g_params[P_COUNT];
 static float ui_vals[P_COUNT];
 static int applying;
+static int voice_model;   /* model whose voicing is baked into ui_vals */
 static volatile int sustain_manual, sustain_midi, sustain_pedal, sustain_demo;
 
 static int aget(const volatile int *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
@@ -148,7 +166,7 @@ static void post_all_off(void) { post_note(Q_ALL_OFF, 0, 0); }
 
 /* ---- interface state ------------------------------------------------------ */
 enum { UI_SOUND, UI_ENV, UI_LFO, UI_ARP, UI_FX, UI_SEQ, UI_PRESETS, UI_N };
-static const char *const PAGE_NAMES[UI_N] = { "SOUND", "ENV", "LFO", "ARP", "FX", "SEQ", "SCENES" };
+static const char *const PAGE_NAMES[UI_N] = { "SOUND", "ENV", "LFO", "ARP", "FX", "SEQ", "PRESETS" };
 static const char *const F_LABELS[6] = { "VIEW", "PREV", "DEMO", "NEXT", "HELP", "SAVE" };
 static int ui_page, help;
 static const char *preset_name = "Home Grand";
@@ -159,19 +177,19 @@ static char status[192];
 
 static const char *const HELP[] = {
   "KEYS / MIDI", "play the non-sampled piano; CC64 or the pedal is the damper",
-  "PADS 1-16", "audition a note and choose one of the 16 factory scenes",
+  "PADS 1-16", "audition a note and choose one of the 16 factory presets",
   "K1 - K6", "SOUND ENV LFO ARP FX SEQ",
   "ENC 1 - 4", "the four values on the open page",
-  "ENC A / B", "change view / step scene",
+  "ENC A / B", "change view / on PRESETS, B selects piano model",
   "F1 / F6", "next view / save state to the project",
-  "F2 / F4", "previous / next scene",
+  "F2 / F4", "previous / next preset",
   "F3 / PLAY", "start or stop the built-in demo",
   "F5 / HOME", "controls overview; HOME again closes it",
-  "SCENES VIEW", "start here: DATA wheel picks a scene, ENTER opens SOUND",
+  "PRESETS VIEW", "start here: DATA wheel picks a preset, ENTER opens SOUND",
   "DATA+ENTER", "FOCUS on the six pages: turn DATA, press ENTER",
-  "RETURN", "back to the SCENES start page",
+  "RETURN", "back to the PRESETS start page",
   "REC", "panic: all notes off, demo stopped",
-  "EDITOR", "scenes, piano controls, mic positions and character"
+  "EDITOR", "presets, piano controls, mic positions and character"
 };
 #define HELP_PAIRS ((int)(sizeof HELP / sizeof HELP[0]) / 2)
 
@@ -209,18 +227,52 @@ static int page_param(int page, int slot)
 
 /* set_param and apply_program call each other, so set_param comes first here. */
 static void set_param(int id, float v);
+static int program_slot(void);
+
+/* Bake the selected piano model into the 27 preset controls.  A preset starts
+ * from its factory values and then the current model's offset is added.
+ * Changing models later only shifts the controls by the difference, so the
+ * player's edits on top of the preset survive. */
+static void read_voice(little_piano_ctrl *c)
+{
+  float *v = (float *)c;   /* little_piano_ctrl is in JO_PRESETS value order */
+  int i;
+  for (i = 0; i < JO_CTRL_COUNT; i++) v[i] = ui_vals[P_CHARACTER + i];
+}
+
+static void write_voice(const little_piano_ctrl *c)
+{
+  const float *v = (const float *)c;
+  int i;
+  applying = 1;
+  for (i = 0; i < JO_CTRL_COUNT; i++)
+    set_param(P_CHARACTER + i, v[i]);
+  applying = 0;
+}
+
+static void apply_voice(int slot)
+{
+  little_piano_ctrl c;
+  float *v = (float *)&c;
+  int i, model;
+  if (slot < 0) slot = 0;
+  if (slot >= JO_PRESET_COUNT) slot = JO_PRESET_COUNT - 1;
+  for (i = 0; i < JO_CTRL_COUNT; i++) v[i] = JO_PRESETS[slot].v[i];
+  model = (int)(q1000(aget(&g_params[P_MODEL])) + 0.5f);
+  little_piano_model_voice(model, &c);
+  write_voice(&c);
+  voice_model = model;
+}
 
 static void apply_program(int slot)
 {
-  int i;
   if (slot < 0) slot = 0;
   if (slot >= JO_PRESET_COUNT) slot = JO_PRESET_COUNT - 1;
   applying = 1;
   set_param(P_PROGRAM, (float)slot);
-  for (i = 0; i < JO_CTRL_COUNT; i++)
-    set_param(P_CHARACTER + i, JO_PRESETS[slot].v[i]);
-  preset_name = JO_PRESETS[slot].name;
   applying = 0;
+  apply_voice(slot);
+  preset_name = JO_PRESETS[slot].name;
   status_pending = 1;
 }
 
@@ -242,6 +294,17 @@ static void set_param(int id, float v)
 
   if (id == P_SUSTAIN) aset(&sustain_manual, v >= 0.5f ? 1 : 0);
   if (id == P_DIAG) little_piano_set_diag((int)(v + 0.5f));
+  if (id == P_MODEL) {
+    int model = (int)(v + 0.5f);
+    little_piano_set_model(model);
+    if (!applying) {
+      little_piano_ctrl c;
+      read_voice(&c);
+      little_piano_model_shift(voice_model, model, &c);
+      write_voice(&c);
+      voice_model = model;
+    }
+  }
   if (!applying && id == P_PROGRAM) apply_program((int)(v + 0.5f));
   else if (!applying && (id == P_OCTAVE || id == P_TRANSPOSE) && old != scaled(v)) post_all_off();
   if (id == P_PROGRAM) status_pending = 1;
@@ -305,6 +368,10 @@ static void load_state(void)
     vibe_param_set(i, v);
     if (i == P_SUSTAIN) aset(&sustain_manual, v >= 0.5f ? 1 : 0);
     if (i == P_DIAG) little_piano_set_diag((int)(v + 0.5f));
+    if (i == P_MODEL) {
+      voice_model = (int)(v + 0.5f);
+      little_piano_set_model(voice_model);
+    }
   }
   applying = 0;
   {
@@ -547,12 +614,13 @@ void vibe_on_init(float sample_rate)
   aset(&sustain_demo, 0);
 
   little_piano_init(AUDIO_SR);
+  little_piano_set_model((int)(q1000(aget(&g_params[P_MODEL])) + 0.5f));
   little_piano_set_diag((int)(q1000(aget(&g_params[P_DIAG])) + 0.5f));
   vibe_params(PARAMS, P_COUNT);
   vibe_param_groups(GROUPS);
   vibe_editor_cards(CARDS, CARD_COUNT);
   vibe_editor_accent(0xE0B25A);
-  vibe_editor_tab_color("SCENES", 0xE0B25A);
+  vibe_editor_tab_color("PRESETS", 0xE0B25A);
   vibe_editor_tab_color("PERFORMANCE", 0x7ED6A5);
   vibe_editor_tab_color("CHARACTER", 0xE88FB7);
   vibe_editor_tab_color("HAMMER", 0xE8A13A);
@@ -570,13 +638,14 @@ void vibe_on_init(float sample_rate)
   vibe_editor_control(P_DEMO_LOOP, VIBE_CTL_TOGGLE);
   vibe_editor_control(P_SUSTAIN, VIBE_CTL_TOGGLE);
   vibe_editor_control(P_CHARACTER, VIBE_CTL_SLIDER);
-  vibe_editor_button("SCENES", "DEMO", 903);
-  vibe_editor_button("SCENES", "PANIC", 901);
-  vibe_editor_button("SCENES", "SAVE", 902);
-  vibe_editor_button("SCENES", "PREV", 904);
-  vibe_editor_button("SCENES", "NEXT", 905);
+  vibe_editor_button("PRESETS", "DEMO", 903);
+  vibe_editor_button("PRESETS", "PANIC", 901);
+  vibe_editor_button("PRESETS", "SAVE", 902);
+  vibe_editor_button("PRESETS", "PREV", 904);
+  vibe_editor_button("PRESETS", "NEXT", 905);
 
-  vibe_param_help(P_PROGRAM, "16 factory scenes. The SCENES view is the start page: turn DATA to choose, pads audition. F2/F4 steps scenes.");
+  vibe_param_help(P_PROGRAM, "16 factory presets. The PRESETS view is the start page: turn DATA to choose, pads audition. F2/F4 steps presets.");
+  vibe_param_help(P_MODEL, "Choose one of 20 piano voicings. It shifts this preset's 27 values by the model's offset; your edits stay.");
   vibe_param_help(P_SUSTAIN, "Latched sustain. CC64 and the rear PEDAL jack override this switch while held.");
   vibe_param_help(P_CHARACTER, "Subdued to Agitated. Changes hammer hardness, resonance, brightness, mic and compression together.");
   vibe_param_help(P_HARDNESS, "Hammer felt. 0 is warm and round, 1 is bright, aggressive and metallic.");
@@ -587,7 +656,7 @@ void vibe_on_init(float sample_rate)
   vibe_param_help(P_SOUNDBOARD, "Excite the 95, 180, 320, 640 and 1250 Hz soundboard modes.");
   vibe_param_help(P_MECH_LEVEL, "Master level of pedal thumps, key noise and damper lift. 0.12 is roughly -40 dB.");
   vibe_param_help(P_MIC, "Virtual microphone: Close, Jazz, Floor, Vintage Mono or Ambience.");
-  vibe_param_help(P_TAPE, "Tape saturation and bandwidth loss; the Tape Piano scene uses it fully.");
+  vibe_param_help(P_TAPE, "Tape saturation and bandwidth loss; the Tape Piano preset uses it fully.");
   vibe_param_help(P_DIAG, "Layer mask: 0 bare strings, 20 natural, 31 all. Bits: 1 duplex, 2 sympathetic, 4 soundboard, 8 mechanics, 16 mic/room.");
 
   apply_program(0);
@@ -726,7 +795,11 @@ void vibe_on_event(const vibe_event *e)
     float d = e->value;
     if (d == 0.0f) return;
     if (e->id == VE_A) { ui_page = (ui_page + (d > 0 ? 1 : UI_N - 1)) % UI_N; help = 0; return; }
-    if (e->id == VE_B) { step_program(d > 0 ? 1 : -1); return; }
+    if (e->id == VE_B) {
+      if (ui_page == UI_PRESETS) nudge(P_MODEL, d > 0 ? 1.0f : -1.0f);
+      else step_program(d > 0 ? 1 : -1);
+      return;
+    }
     if (e->id == VE_DATA && ui_page == UI_PRESETS) { step_program(d > 0 ? 1 : -1); return; }
     if (e->id >= VE_1 && e->id <= VE_4) {
       if (ui_page == UI_PRESETS) return;
@@ -791,17 +864,19 @@ static void format_value(int id, char *buf)
 static void draw_preset_list(int slot)
 {
   int i, n = 0;
-  char line[32], num[8];
+  char line[80], num[8];
   static const uint32_t BG = 0x111319, PANEL = 0x1D222C, ACC = 0xE0B25A;
   static const uint32_t CREAM = 0xF2EEE6, MUTED = 0x8B96A5;
 
-  append_text(line, &n, "SCENE ");
+  append_text(line, &n, "PRESET ");
   append_number(line, &n, slot + 1);
   append_text(line, &n, " / 16");
   vg_text(JO_PRESETS[slot].name, 16, 62, VG_BIG, ACC, VG_LEFT);
   vg_text(line, 464, 66, VG_SMALL, MUTED, VG_RIGHT);
-  vg_text("DATA WHEEL CHOOSES A SCENE  |  ENTER OPENS SOUND", 16, 88,
-          VG_SMALL, MUTED, VG_LEFT);
+  n = 0;
+  append_text(line, &n, "DATA: PRESET  |  B: MODEL ");
+  append_text(line, &n, little_piano_model_name((int)(ui_vals[P_MODEL] + 0.5f)));
+  vg_text(line, 16, 88, VG_SMALL, MUTED, VG_LEFT);
 
   for (i = 0; i < JO_PRESET_COUNT; i++) {
     int col = i / 8, row = i % 8;
@@ -818,7 +893,7 @@ static void draw_preset_list(int slot)
 void vibe_on_draw(uint16_t *fb)
 {
   int i, slot, playing, voices;
-  char val[4][20], line[64], num[8];
+  char val[4][20], line[64];
   static const uint32_t BG = 0x111319, PANEL = 0x1D222C, ACC = 0xE0B25A;
   static const uint32_t CREAM = 0xF2EEE6, MUTED = 0x8B96A5, GREEN = 0x65D69A;
 
@@ -844,7 +919,7 @@ void vibe_on_draw(uint16_t *fb)
 
   slot = program_slot();
   playing = __atomic_load_n(&demo_playing, __ATOMIC_ACQUIRE);
-  /* DATA is a scene picker on the start page, so FOCUS stands down there. */
+  /* DATA is a preset picker on the start page, so FOCUS stands down there. */
   vf_enable(ui_page != UI_PRESETS);
   vg_clear(BG);
   vg_rect(0, 0, 480, 9, ACC);
@@ -899,9 +974,9 @@ void vibe_on_draw(uint16_t *fb)
   vg_round(184, 274, 82, 18, 3, PANEL);
   vg_text("SAVE", 188, 275, VG_SMALL, CREAM, VG_LEFT);
   vg_round(272, 274, 82, 18, 3, PANEL);
-  vg_text("< SCENE", 276, 275, VG_SMALL, CREAM, VG_LEFT);
+  vg_text("< PRESET", 276, 275, VG_SMALL, CREAM, VG_LEFT);
   vg_round(360, 274, 112, 18, 3, PANEL);
-  vg_text("SCENE >", 364, 275, VG_SMALL, CREAM, VG_LEFT);
+  vg_text("PRESET >", 364, 275, VG_SMALL, CREAM, VG_LEFT);
 
   for (i = 0; i < 6; i++)
     vg_text(F_LABELS[i], 8 + i * 79, 297, VG_SMALL, MUTED, VG_LEFT);
@@ -937,10 +1012,9 @@ void vibe_on_draw(uint16_t *fb)
   for (i = 0; i < 6; i++) vibe_label(VB_K1 + i, PAGE_NAMES[i]);
   vibe_link_page(PAGE_NAMES[ui_page]);
   if (ui_page == UI_PRESETS) {
-    vibe_link_encoder(VE_DATA, "Scene", JO_PRESETS[slot].name);
-    num[0] = 0;
-    vg_itoa(slot + 1, num);
-    vibe_link_encoder(VE_B, "Scene step", num);
+    vibe_link_encoder(VE_DATA, "Preset", JO_PRESETS[slot].name);
+    vibe_link_encoder(VE_B, "Piano Model",
+                      little_piano_model_name((int)(ui_vals[P_MODEL] + 0.5f)));
   } else {
     for (i = 0; i < 4; i++) {
       int id = page_param(ui_page, i);
